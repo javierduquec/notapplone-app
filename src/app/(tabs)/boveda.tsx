@@ -318,11 +318,49 @@ export default function BovedaScreen() {
                   <Text style={styles.typeLabel}>{meta.label}</Text>
                 </View>
 
-                <View style={[styles.statusBadge, { backgroundColor: badge.bg, borderColor: badge.border }]}>
-                  <Ionicons name={badge.icon as any} size={12} color={badge.color} style={{ marginRight: 4 }} />
-                  <Text style={[styles.statusBadgeText, { color: badge.color }]}>
-                    {badge.label}
-                  </Text>
+                <View style={styles.cardHeaderRight}>
+                  <View style={[styles.statusBadge, { backgroundColor: badge.bg, borderColor: badge.border }]}>
+                    <Ionicons name={badge.icon as any} size={12} color={badge.color} style={{ marginRight: 4 }} />
+                    <Text style={[styles.statusBadgeText, { color: badge.color }]}>
+                      {badge.label}
+                    </Text>
+                  </View>
+
+                  <InteractivePressable
+                    style={styles.btnDeleteAsset}
+                    activeScale={0.9}
+                    accessibilityLabel={`Eliminar ${item.identifier} de la bóveda`}
+                    onPress={() => {
+                      Alert.alert(
+                        '⚠️ ¿Eliminar de La Bóveda?',
+                        `¿Estás seguro de que deseas borrar "${item.identifier}" de tu bóveda?\n\nSe perderán todos los datos, fotografías y registros asociados, y tendrás que registrar uno de nuevo.`,
+                        [
+                          { text: 'Cancelar', style: 'cancel' },
+                          {
+                            text: 'Sí, Eliminar',
+                            style: 'destructive',
+                            onPress: () => {
+                              // Si el objeto tenía una alerta activa, cerrarla también en el radar
+                              const matchingAlert = activeAlerts.find((a) => {
+                                if (item.gpsImei && a.gpsImei && item.gpsImei === a.gpsImei) return true;
+                                const normTitle = (a.title || '').trim().toLowerCase();
+                                const normId = (a.identifier || '').trim().toLowerCase();
+                                return (
+                                  (normTitle.length > 0 && normTitle === normItemId) ||
+                                  (normId.length > 0 && normId === normItemId)
+                                );
+                              });
+                              if (matchingAlert) {
+                                RadarStore.resolveAlert(matchingAlert.id);
+                              }
+                              VaultStore.deleteAsset(item.id);
+                            },
+                          },
+                        ]
+                      );
+                    }}>
+                    <Ionicons name="trash-outline" size={15} color="#DC2626" />
+                  </InteractivePressable>
                 </View>
               </View>
 
@@ -823,6 +861,21 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 12,
+  },
+  cardHeaderRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  btnDeleteAsset: {
+    width: 30,
+    height: 30,
+    borderRadius: 999,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   typeBadge: {
     flexDirection: 'row',

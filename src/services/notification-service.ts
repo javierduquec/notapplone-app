@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import { AndroidImportance } from 'expo-notifications';
 import { Platform, Vibration } from 'react-native';
 
 // Configura el comportamiento cuando la app está abierta en primer plano
@@ -19,19 +20,23 @@ export const NotificationService = {
     if (isInitialized) return true;
     try {
       if (Platform.OS === 'android') {
-        // Canal de máxima prioridad para Android (sonido, vibración y heads-up banner)
-        await Notifications.setNotificationChannelAsync('emergency_alerts', {
-          name: 'Alertas de Emergencia NOTAPPLONE',
-          description: 'Notificaciones críticas inmediatas de mascotas y vehículos extraviados',
-          importance: Notifications.AndroidImportance.MAX,
-          vibrationPattern: [0, 500, 250, 500, 250, 500],
-          lightColor: '#FF6500',
-          sound: 'default',
-          enableLights: true,
-          enableVibrate: true,
-          bypassDnd: true,
-          showBadge: true,
-        });
+        try {
+          // Canal de máxima prioridad para Android (sonido, vibración y heads-up banner)
+          await Notifications.setNotificationChannelAsync('emergency_alerts', {
+            name: 'Alertas de Emergencia NOTAPPLONE',
+            description: 'Notificaciones críticas inmediatas de mascotas y vehículos extraviados',
+            importance: AndroidImportance.MAX,
+            vibrationPattern: [0, 500, 250, 500, 250, 500],
+            lightColor: '#FF6500',
+            sound: 'default',
+            enableLights: true,
+            enableVibrate: true,
+            bypassDnd: true,
+            showBadge: true,
+          });
+        } catch {
+          // En Expo Go Android SDK 53+ la creación de canales puede rechazarse; continuamos igual
+        }
       }
 
       const { status: existingStatus } = await Notifications.getPermissionsAsync();
@@ -83,10 +88,36 @@ export const NotificationService = {
           data: { alertId, photoUri },
           color: '#FF6500',
         },
-        trigger: null, // Inmediata
+        trigger: null,
       });
     } catch (err) {
       console.warn('Error enviando notificación de emergencia:', err);
+    }
+  },
+
+  async triggerSightingNotification(
+    alertTitle: string,
+    reporterName: string,
+    alertId: string,
+    sightingId: string
+  ) {
+    try {
+      this.triggerEmergencyVibration();
+
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: `👁️ ¡Nuevo Avistamiento de ${alertTitle}!`,
+          body: `${reporterName} envió una foto con GPS. Toca para verificar y actualizar la ubicación en el mapa.`,
+          sound: 'default',
+          vibrate: [0, 400, 200, 400],
+          priority: Notifications.AndroidNotificationPriority.MAX,
+          data: { alertId, sightingId, type: 'sighting' },
+          color: '#16A34A',
+        },
+        trigger: null,
+      });
+    } catch (err) {
+      console.warn('Error enviando notificación de avistamiento:', err);
     }
   },
 };

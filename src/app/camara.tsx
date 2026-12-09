@@ -16,6 +16,7 @@ import * as Location from 'expo-location';
 import { SightingSubmission } from '@/types/radar';
 import { RadarStore } from '@/services/radar-store';
 import { AuthStore } from '@/services/auth-store';
+import { uploadAssetPhotoToCloud } from '@/lib/storage';
 
 export default function SightingCameraScreen() {
   const router = useRouter();
@@ -123,18 +124,25 @@ export default function SightingCameraScreen() {
   };
 
   // Confirmar y reportar el avistamiento a la red hiperlocal
-  const handleConfirmSighting = () => {
+  const handleConfirmSighting = async () => {
     if (!capturedPhoto) return;
 
     const currentUser = AuthStore.getCurrentUser();
-    const reporterName = `${currentUser.name} (${currentUser.badge || 'Vecina Solidaria'})`;
+    const reporterName = `${currentUser.name} (${currentUser.badge || 'Vecino Solidario'})`;
     const targetAlertId = alertId || 'alert-vehicle-1';
     const targetAlert = RadarStore.getAlertById(targetAlertId);
-    const ownerDisplayName = targetAlert?.reportedBy || 'Carlos Mendoza (Dueño)';
+    const ownerDisplayName = targetAlert?.reportedBy || 'el propietario';
 
-    // Registra el avistamiento en el almacén táctico y lo sincroniza por Wi-Fi al celular del dueño
+    // ☁️ Subir foto de avistamiento a Supabase Storage para que el dueño la vea en su celular
+    const cloudPhotoUri = await uploadAssetPhotoToCloud(
+      capturedPhoto.photoUri,
+      'assets',
+      currentUser.id || 'sighting'
+    );
+
+    // Registra el avistamiento y lo sincroniza vía Supabase Realtime al celular del dueño
     RadarStore.addSighting(targetAlertId, {
-      photoUri: capturedPhoto.photoUri,
+      photoUri: cloudPhotoUri,
       photoBase64: capturedPhoto.photoBase64,
       latitude: capturedPhoto.latitude,
       longitude: capturedPhoto.longitude,
@@ -144,7 +152,7 @@ export default function SightingCameraScreen() {
 
     Alert.alert(
       '✅ Avistamiento Transmitido al Propietario',
-      `Tu fotografía tomada en vivo y coordenadas GPS han sido enviadas directamente a ${ownerDisplayName}.\n\n🔒 Notificación Privada: Solo el dueño (${ownerDisplayName}) puede validar la fotografía en su pantalla para descartar falsas alarmas antes de trasladar el radar a este nuevo punto de partida.`,
+      `Tu fotografía tomada en vivo y coordenadas GPS han sido enviadas directamente a ${ownerDisplayName}.\n\n🔒 Notificación Privada: Solo el dueño (${ownerDisplayName}) puede validar la fotografía en su pantalla para trasladar el radar a este nuevo punto.`,
       [
         {
           text: 'Volver a NOTAPPLONE',

@@ -2,6 +2,8 @@ import Constants from 'expo-constants';
 import { AlertItem, AlertType, SightingItem, UserLocation } from '@/types/radar';
 import { supabase } from '@/lib/supabase';
 import { EmergencyBroadcastStore } from './emergency-broadcast-store';
+import { NotificationService } from './notification-service';
+import { AuthStore } from './auth-store';
 
 // Fórmulas tácticas de expansión por tipo de objeto según movilidad y velocidad promedio
 export const EXPANSION_PROFILES: Record<
@@ -61,6 +63,8 @@ const listeners: Set<Listener> = new Set();
 // solo ante alertas NUEVAS que no estuvieran al abrir la aplicación
 const knownAlertIds = new Set<string>(INITIAL_ALERTS.map((a) => a.id));
 let isInitialAlertSyncDone = false;
+const knownSightingIds = new Set<string>();
+let isInitialSightingSyncDone = false;
 
 // Canal broadcast dedicado para notificación INMEDIATA de alerta resuelta (<100ms)
 const resolvedAlertChannel = typeof BroadcastChannel !== 'undefined'
@@ -224,11 +228,21 @@ async function syncWithSupabase() {
             mappedAlerts.forEach((a) => knownAlertIds.add(a.id));
             isInitialAlertSyncDone = true;
           } else {
-            // Detectar alertas nuevas provenientes de otros usuarios
-            const incoming = mappedAlerts.filter((a) => !knownAlertIds.has(a.id));
+            // Detectar alertas nuevas provenientes de otros usuarios en el área
+            const currentUserId = AuthStore.getCurrentUser()?.id;
+            const incoming = mappedAlerts.filter(
+              (a) => !knownAlertIds.has(a.id) && a.ownerId !== currentUserId
+            );
             mappedAlerts.forEach((a) => knownAlertIds.add(a.id));
             if (incoming.length > 0) {
-              EmergencyBroadcastStore.triggerIncomingAlert(incoming[0]);
+              const target = incoming[0];
+              EmergencyBroadcastStore.triggerIncomingAlert(target);
+              NotificationService.triggerEmergencyNotification(
+                target.title,
+                target.address || 'Emergencia comunitaria en tu sector',
+                target.id,
+                target.photoUri
+              );
             }
           }
 
@@ -237,6 +251,11 @@ async function syncWithSupabase() {
         }
       } else {
         isInitialAlertSyncDone = true;
+        if (alerts.length > 0) {
+          lastSupabaseAlertsJson = '[]';
+          alerts = [];
+          notify();
+        }
       }
     }
 
@@ -264,11 +283,39 @@ async function syncWithSupabase() {
           distanceFromOriginMeters: Number(row.distance_from_origin_meters) || undefined,
         }));
 
+        if (!isInitialSightingSyncDone) {
+          mappedSightings.forEach((s) => knownSightingIds.add(s.id));
+          isInitialSightingSyncDone = true;
+        } else {
+          // Notificar al propietario cuando llega una nueva foto de avistamiento para su alerta
+          const currentUser = AuthStore.getCurrentUser();
+          const currentRole = AuthStore.getRole();
+          const newPendingSightings = mappedSightings.filter(
+            (s) => !knownSightingIds.has(s.id) && s.status === 'pending_owner_validation'
+          );
+          mappedSightings.forEach((s) => knownSightingIds.add(s.id));
+
+          for (const ns of newPendingSightings) {
+            const ownerAlert = alerts.find((a) => a.id === ns.alertId);
+            if (
+              ownerAlert &&
+              (ownerAlert.ownerId === currentUser?.id || currentRole === 'admin')
+            ) {
+              NotificationService.triggerSightingNotification(
+                ownerAlert.title,
+                ns.reportedBy || 'Un vecino',
+                ownerAlert.id,
+                ns.id
+              );
+            }
+          }
+        }
+
         sightings = mappedSightings;
         notify();
       }
     }
-  } catch (err) {
+  } catch {
     // Modo offline o tabla no creada aún
   }
 }
@@ -897,6 +944,39 @@ export const RadarStore = {
         .then(() => {}, () => {});
     }
     return true;
+  },
+
+  // 📡 Amplía manualmente el radio de cobertura de una alerta (por defecto +150m)
+  expandAlertRadius(alertId: string, extraMeters = 150): AlertItem | null {
+    let updated: AlertItem | null = null;
+    alerts = alerts.map((a) => {
+      if (a.id === alertId) {
+        const nextBase = Math.min(a.maxRadiusMeters || 20000, (a.baseRadiusMeters || a.radiusMeters || 1000) + extraMeters);
+        const nextRadius = Math.min(a.maxRadiusMeters || 20000, (a.radiusMeters || 1000) + extraMeters);
+        updated = {
+          ...a,
+          baseRadiusMeters: nextBase,
+          radiusMeters: nextRadius,
+        };
+        return updated;
+      }
+      return a;
+    });
+    if (!updated) return null;
+    notify();
+
+    if (isSupabaseConfigured()) {
+      const target = updated as AlertItem;
+      supabase
+        .from('notapplone_alerts')
+        .update({
+          base_radius_meters: target.baseRadiusMeters,
+          radius_meters: target.radiusMeters,
+        })
+        .eq('id', alertId)
+        .then(() => {}, () => {});
+    }
+    return updated;
   },
 
   // 📡 Telemetría en vivo desde el SinoTrack ST-905 (mueve la alerta con satélite)

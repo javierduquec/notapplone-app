@@ -7,6 +7,7 @@ import {
   Image,
   Dimensions,
   Alert,
+  Modal,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -16,11 +17,12 @@ import { BlurView } from 'expo-blur';
 import { AuthStore } from '@/services/auth-store';
 import { VaultStore } from '@/services/vault-store';
 import { RadarStore } from '@/services/radar-store';
-import { AlertItem } from '@/types/radar';
+import { AlertItem, SightingItem } from '@/types/radar';
 import { RegisteredAsset } from '@/types/vault';
 import { InteractivePressable, PulseBeacon } from '@/components/ui/InteractivePressable';
 import { RateHelpersModal } from '@/components/radar/RateHelpersModal';
 import { AssetDetailModal } from '@/components/radar/AssetDetailModal';
+import { OwnerSightingValidationModal } from '@/components/radar/OwnerSightingValidationModal';
 import { EmitAlertLocationModal } from '@/components/vault/EmitAlertLocationModal';
 
 const { width } = Dimensions.get('window');
@@ -32,12 +34,19 @@ export default function UserDashboardScreen() {
   // Suscripciones reactivas
   const authState = useSyncExternalStore(AuthStore.subscribe, AuthStore.getSnapshot);
   const activeAlerts = useSyncExternalStore(RadarStore.subscribe, RadarStore.getAlerts);
+  const allSightings = useSyncExternalStore(RadarStore.subscribe, RadarStore.getSightings);
+  const pendingSightings = useSyncExternalStore(RadarStore.subscribe, RadarStore.getPendingSightings);
   const allAssets = useSyncExternalStore(VaultStore.subscribe, VaultStore.getAssets);
 
   // Estados de modales
   const [selectedAssetForDetail, setSelectedAssetForDetail] = useState<RegisteredAsset | null>(null);
   const [assetToEmitAlert, setAssetToEmitAlert] = useState<RegisteredAsset | null>(null);
   const [alertToRateAndClose, setAlertToRateAndClose] = useState<AlertItem | null>(null);
+  const [alertForCommunitySightings, setAlertForCommunitySightings] = useState<AlertItem | null>(null);
+  const [sightingToValidate, setSightingToValidate] = useState<{
+    sighting: SightingItem;
+    alert: AlertItem;
+  } | null>(null);
   const [showProfileDetails, setShowProfileDetails] = useState(false);
   const [isMapPressed, setIsMapPressed] = useState(false);
 
@@ -534,24 +543,6 @@ export default function UserDashboardScreen() {
           </View>
         </View>
 
-        {/* Botón de Prueba de Alarma Vecinal con Sonido, Vibración y Foto Parpadeante */}
-        <InteractivePressable
-          style={styles.btnTestBroadcastHero}
-          onPress={() => RadarStore.testEmergencyBroadcast()}
-          activeScale={0.97}
-          feedbackMode="spring">
-          <View style={styles.testBroadcastIconWrap}>
-            <Ionicons name="notifications-circle" size={24} color="#FF6500" />
-          </View>
-          <View style={styles.testBroadcastTextCol}>
-            <Text style={styles.testBroadcastTitle}>🚨 PROBAR ALARMA Y FOTO PARPADEANDO</Text>
-            <Text style={styles.testBroadcastSub}>
-              Comprueba el sonido, vibración háptica y pantalla de emergencia en tu celular.
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={18} color="#FF6500" />
-        </InteractivePressable>
-
         {/* Lista de Tarjetas de Alertas Activas */}
         {activeAlerts.length > 0 ? (
           <View style={styles.alertsListCol}>
@@ -559,6 +550,16 @@ export default function UserDashboardScreen() {
               const isOwner =
                 (!!alertItem.ownerId && alertItem.ownerId === currentUser.id) ||
                 authState.role === 'admin';
+              const pendingForAlert = pendingSightings.filter(
+                (s) => s.alertId === alertItem.id
+              );
+              const sightingsForAlert = allSightings.filter(
+                (s) => s.alertId === alertItem.id
+              );
+              const totalSightingsCount = Math.max(
+                sightingsForAlert.length,
+                (alertItem.pendingSightingsCount || 0) + (alertItem.confirmedSightingsCount || 0)
+              );
 
               return (
                 <View key={alertItem.id} style={styles.alertCard}>
@@ -606,15 +607,56 @@ export default function UserDashboardScreen() {
                     {alertItem.description}
                   </Text>
 
-                  {/* Contador de avistamientos recibidos */}
-                  <View style={styles.sightingsCountRow}>
-                    <Ionicons name="camera" size={13} color="#FF6500" />
-                    <Text style={styles.sightingsCountText}>
-                      {(alertItem.pendingSightingsCount || 0) +
-                        (alertItem.confirmedSightingsCount || 0)}{' '}
-                      avistamientos registrados por la comunidad
-                    </Text>
-                  </View>
+                  {/* Botón interactivo de avistamientos de la comunidad (el dueño puede abrir las fotos y fijar nuevo punto) */}
+                  {isOwner && sightingsForAlert.length > 0 ? (
+                    <InteractivePressable
+                      style={[
+                        styles.pendingSightingActionBanner,
+                        pendingForAlert.length === 0 && styles.reviewedSightingActionBanner,
+                      ]}
+                      onPress={() => {
+                        if (sightingsForAlert.length === 1) {
+                          setSightingToValidate({
+                            sighting: sightingsForAlert[0],
+                            alert: alertItem,
+                          });
+                        } else {
+                          setAlertForCommunitySightings(alertItem);
+                        }
+                      }}
+                      activeScale={0.97}
+                      feedbackMode="spring">
+                      <View
+                        style={[
+                          styles.pendingSightingIconWrap,
+                          pendingForAlert.length === 0 && { backgroundColor: '#0B192C' },
+                        ]}>
+                        <Ionicons
+                          name={pendingForAlert.length > 0 ? 'notifications' : 'images'}
+                          size={15}
+                          color="#FFFFFF"
+                        />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.pendingSightingTitle}>
+                          {pendingForAlert.length > 0
+                            ? `${pendingForAlert.length} ${pendingForAlert.length === 1 ? 'avistamiento por verificar' : 'avistamientos por verificar'} (${totalSightingsCount} total)`
+                            : `${totalSightingsCount} ${totalSightingsCount === 1 ? 'avistamiento registrado' : 'avistamientos registrados'} por la comunidad`}
+                        </Text>
+                        <Text style={styles.pendingSightingSub}>
+                          Toca para ver las fotos y fijar un nuevo punto en el mapa
+                        </Text>
+                      </View>
+                      <Ionicons name="chevron-forward" size={16} color="#FF6500" />
+                    </InteractivePressable>
+                  ) : (
+                    <View style={styles.sightingsCountRow}>
+                      <Ionicons name="camera" size={13} color="#FF6500" />
+                      <Text style={styles.sightingsCountText}>
+                        {totalSightingsCount} avistamientos registrados por la comunidad
+                      </Text>
+                    </View>
+                  )}
 
                   {/* Acciones de la Alerta */}
                   <View style={styles.alertActionsRow}>
@@ -628,15 +670,17 @@ export default function UserDashboardScreen() {
                       <Text style={styles.alertBtnMapText}>Ver en Mapa</Text>
                     </InteractivePressable>
 
-                    {/* Botón 2: Reportar con Cámara si es vecino */}
-                    <InteractivePressable
-                      style={styles.alertBtnCamera}
-                      onPress={() => handleOpenCameraSighting(alertItem.id)}
-                      activeScale={0.95}
-                      activeTranslateY={1}>
-                      <Ionicons name="camera" size={15} color="#FFFFFF" />
-                      <Text style={styles.alertBtnCameraText}>Reportar Foto</Text>
-                    </InteractivePressable>
+                    {/* Botón 2: Reportar con Cámara SOLO si es otro usuario (vecino) */}
+                    {!isOwner && (
+                      <InteractivePressable
+                        style={styles.alertBtnCamera}
+                        onPress={() => handleOpenCameraSighting(alertItem.id)}
+                        activeScale={0.95}
+                        activeTranslateY={1}>
+                        <Ionicons name="camera" size={15} color="#FFFFFF" />
+                        <Text style={styles.alertBtnCameraText}>Reportar Foto</Text>
+                      </InteractivePressable>
+                    )}
 
                     {/* Botón 3: Si soy el dueño -> Cerrar y Calificar Ayudas */}
                     {isOwner && (
@@ -676,22 +720,6 @@ export default function UserDashboardScreen() {
               <Ionicons name="location" size={18} color="#FFFFFF" />
               <Text style={styles.emptyAlertsMapBtnText}>
                 📍 Ver Mi Ubicación en el Mapa ➔
-              </Text>
-            </InteractivePressable>
-
-            <InteractivePressable
-              style={styles.resetAlertsBtn}
-              onPress={() => {
-                RadarStore.resetDemoAlerts();
-                Alert.alert(
-                  'Alertas de Prueba Restauradas',
-                  'Se han restaurado las alertas del Mazda 3 y Golden Retriever Max para explorar el mapa.'
-                );
-              }}
-              activeScale={0.96}>
-              <Ionicons name="refresh" size={14} color="#FF6500" />
-              <Text style={styles.resetAlertsBtnText}>
-                Restaurar alertas de prueba en el mapa
               </Text>
             </InteractivePressable>
           </View>
@@ -813,6 +841,116 @@ export default function UserDashboardScreen() {
             '🎉 Alerta Cerrada con Éxito',
             `Se han otorgado las calificaciones y estrellas a los ${ratedCount} vecinos que te ayudaron. ¡Gracias por fortalecer la comunidad!`
           );
+        }}
+      />
+
+      {/* Modal de Galería de Avistamientos Comunitarios para elegir foto y fijar punto */}
+      <Modal
+        visible={!!alertForCommunitySightings}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setAlertForCommunitySightings(null)}>
+        <View style={styles.communityModalBackdrop}>
+          <View style={styles.communityModalCard}>
+            <View style={styles.communityModalHeader}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.communityModalTitle}>
+                  📸 Avistamientos de la Comunidad
+                </Text>
+                <Text style={styles.communityModalSub} numberOfLines={1}>
+                  {alertForCommunitySightings?.title} • Toca una foto para verificar y reubicar el mapa
+                </Text>
+              </View>
+              <InteractivePressable
+                style={styles.communityModalCloseBtn}
+                onPress={() => setAlertForCommunitySightings(null)}
+                activeScale={0.9}>
+                <Ionicons name="close" size={20} color="#0B192C" />
+              </InteractivePressable>
+            </View>
+
+            <ScrollView
+              style={styles.communityModalScroll}
+              contentContainerStyle={{ gap: 12, paddingBottom: 12 }}
+              showsVerticalScrollIndicator={false}>
+              {alertForCommunitySightings &&
+                allSightings
+                  .filter((s) => s.alertId === alertForCommunitySightings.id)
+                  .map((sItem) => {
+                    const isPending = sItem.status === 'pending_owner_validation';
+                    const isConfirmed = sItem.status === 'confirmed_by_owner';
+                    return (
+                      <InteractivePressable
+                        key={sItem.id}
+                        style={styles.communitySightingRow}
+                        activeScale={0.97}
+                        onPress={() => {
+                          const targetAlert = alertForCommunitySightings;
+                          setAlertForCommunitySightings(null);
+                          setSightingToValidate({
+                            sighting: sItem,
+                            alert: targetAlert,
+                          });
+                        }}>
+                        <Image
+                          source={{ uri: sItem.photoUri }}
+                          style={styles.communitySightingThumb}
+                        />
+                        <View style={{ flex: 1, gap: 4 }}>
+                          <View style={styles.communitySightingTopRow}>
+                            <Text style={styles.communitySightingReporter} numberOfLines={1}>
+                              {sItem.reportedBy || 'Vecino solidario'}
+                            </Text>
+                            <View
+                              style={[
+                                styles.communityStatusPill,
+                                isPending
+                                  ? styles.communityStatusPending
+                                  : isConfirmed
+                                    ? styles.communityStatusConfirmed
+                                    : styles.communityStatusRejected,
+                              ]}>
+                              <Text
+                                style={[
+                                  styles.communityStatusPillText,
+                                  isPending
+                                    ? { color: '#C2410C' }
+                                    : isConfirmed
+                                      ? { color: '#15803D' }
+                                      : { color: '#64748B' },
+                                ]}>
+                                {isPending
+                                  ? 'Por verificar'
+                                  : isConfirmed
+                                    ? 'Confirmado'
+                                    : 'Descartado'}
+                              </Text>
+                            </View>
+                          </View>
+                          <Text style={styles.communitySightingMeta} numberOfLines={1}>
+                            📍 {sItem.address || `${sItem.latitude.toFixed(4)}, ${sItem.longitude.toFixed(4)}`}
+                          </Text>
+                          <Text style={styles.communitySightingCta}>
+                            Ver foto y fijar como nuevo punto ➔
+                          </Text>
+                        </View>
+                      </InteractivePressable>
+                    );
+                  })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Modal para que el dueño valide un avistamiento y reubique la alerta en el mapa */}
+      <OwnerSightingValidationModal
+        visible={!!sightingToValidate}
+        sighting={sightingToValidate?.sighting || null}
+        alert={sightingToValidate?.alert || null}
+        onClose={() => setSightingToValidate(null)}
+        onSightingConfirmed={(relocatedAlert) => {
+          setSightingToValidate(null);
+          handleOpenRadar(relocatedAlert.id);
         }}
       />
     </SafeAreaView>
@@ -1485,6 +1623,136 @@ const styles = StyleSheet.create({
   alertsListCol: {
     gap: 12,
     marginBottom: 20,
+  },
+  pendingSightingActionBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFF0E6',
+    borderWidth: 1,
+    borderColor: '#FF6500',
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  reviewedSightingActionBanner: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#CBD5E1',
+  },
+  communityModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(11, 25, 44, 0.55)',
+    justifyContent: 'flex-end',
+  },
+  communityModalCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    padding: 20,
+    maxHeight: '78%',
+  },
+  communityModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 14,
+  },
+  communityModalTitle: {
+    color: '#0B192C',
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  communityModalSub: {
+    color: '#64748B',
+    fontSize: 12,
+    marginTop: 2,
+  },
+  communityModalCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  communityModalScroll: {
+    maxHeight: 420,
+  },
+  communitySightingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 20,
+    padding: 12,
+  },
+  communitySightingThumb: {
+    width: 68,
+    height: 68,
+    borderRadius: 14,
+    backgroundColor: '#E2E8F0',
+  },
+  communitySightingTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  communitySightingReporter: {
+    flex: 1,
+    color: '#0B192C',
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  communityStatusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  communityStatusPending: {
+    backgroundColor: '#FFF0E6',
+  },
+  communityStatusConfirmed: {
+    backgroundColor: '#DCFCE7',
+  },
+  communityStatusRejected: {
+    backgroundColor: '#F1F5F9',
+  },
+  communityStatusPillText: {
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  communitySightingMeta: {
+    color: '#64748B',
+    fontSize: 11.5,
+  },
+  communitySightingCta: {
+    color: '#FF6500',
+    fontSize: 11.5,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  pendingSightingIconWrap: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#FF6500',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pendingSightingTitle: {
+    color: '#9A3412',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  pendingSightingSub: {
+    color: '#C2410C',
+    fontSize: 10.5,
+    fontWeight: '600',
+    marginTop: 1,
   },
   alertCard: {
     backgroundColor: '#FFFFFF',

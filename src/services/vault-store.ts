@@ -291,6 +291,24 @@ export const VaultStore = {
     if (updated) syncAssetToSupabase(updated);
   },
 
+  // 🗑️ Eliminar permanentemente un objeto de La Bóveda (local + Supabase)
+  deleteAsset(id: string): boolean {
+    const exists = assets.some((a) => a.id === id);
+    if (!exists) return false;
+    assets = assets.filter((a) => a.id !== id);
+    notifyVault();
+    try {
+      supabase
+        .from('notapplone_vault_assets')
+        .delete()
+        .eq('id', id)
+        .then(({ error }) => {
+          if (error) console.warn('[VaultStore delete Supabase]:', error.message);
+        });
+    } catch {}
+    return true;
+  },
+
   // 🎉 Marcar como recuperado por el propio dueño con fotografía en vivo
   markAsRecovered(
     id: string,

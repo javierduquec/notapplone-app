@@ -566,7 +566,7 @@ export default function RadarScreen() {
                 ⏳ AVISTAMIENTO ENVIADO AL PROPIETARIO
               </Text>
               <Text style={styles.neighborReportedSub}>
-                Tu foto con GPS fue enviada en vivo a Carlos Mendoza. Esperando su validación para actualizar el radar.
+                Tu foto con GPS fue enviada en vivo al propietario. Esperando su validación para actualizar el radar.
               </Text>
             </View>
             <View style={styles.neighborReportedBadge}>
@@ -740,67 +740,42 @@ export default function RadarScreen() {
 
                 {/* Botones de acción táctica con pills amigables */}
                 <View style={styles.expansionTestButtonsRow}>
-                  <InteractivePressable
-                    style={styles.testAdvanceBtn}
-                    onPress={() => {
-                      RadarStore.advanceAlertTime(selectedAlert.id, 5);
-                      Alert.alert(
-                        '⏩ Avance Simulado +5 Minutos',
-                        `Se ha ampliado el radio en +${selectedAlert.metersPerExpansion}m para notificar a más usuarios.`
-                      );
-                    }}
-                    activeScale={0.93}
-                    accessibilityLabel="Simular avance de tiempo para expandir radio">
-                    <Ionicons name="timer-outline" size={14} color="#0B192C" />
-                    <Text style={styles.testAdvanceBtnText}>⏩ Simular +5m</Text>
-                  </InteractivePressable>
-
                   {isCurrentUserOwner(selectedAlert) ? (
-                    <InteractivePressable
-                      style={[
-                        styles.testAdvanceBtn,
-                        selectedAlert.pendingSightingsCount && selectedAlert.pendingSightingsCount > 0
-                          ? styles.ownerValidateHighlightBtn
-                          : styles.testSightingBtn,
-                      ]}
-                      onPress={() => {
-                        const pending = pendingSightings.find((s) => s.alertId === selectedAlert.id);
-                        if (pending) {
-                          setSelectedSightingToValidate(pending);
-                          setIsValidationModalVisible(true);
-                        } else {
-                          const sim = RadarStore.simulateCommunitySighting(
-                            selectedAlert.id,
-                            userLocation,
-                            'Valeria Gómez (Vecina Solidaria)'
-                          );
-                          setSelectedSightingToValidate(sim);
-                          setIsValidationModalVisible(true);
-                        }
-                      }}
-                      activeScale={0.93}
-                      accessibilityLabel="Validar o simular avistamiento">
-                      <Ionicons
-                        name={
-                          selectedAlert.pendingSightingsCount && selectedAlert.pendingSightingsCount > 0
-                            ? 'notifications'
-                            : 'sparkles'
-                        }
-                        size={14}
-                        color="#FF6500"
-                      />
-                      <Text
-                        style={[
-                          styles.testSightingBtnText,
-                          selectedAlert.pendingSightingsCount && selectedAlert.pendingSightingsCount > 0
-                            ? styles.ownerValidateHighlightText
-                            : null,
-                        ]}>
-                        {selectedAlert.pendingSightingsCount && selectedAlert.pendingSightingsCount > 0
-                          ? `Validar (${selectedAlert.pendingSightingsCount})`
-                          : 'Simular Foto'}
-                      </Text>
-                    </InteractivePressable>
+                    <>
+                      <InteractivePressable
+                        style={styles.testAdvanceBtn}
+                        onPress={() => {
+                          const updated = RadarStore.expandAlertRadius(selectedAlert.id, 150);
+                          if (updated) {
+                            setSelectedAlert(updated);
+                            Alert.alert(
+                              '📡 Área de Búsqueda Ampliada',
+                              `Se amplió el radio de cobertura +150 metros (nuevo radio: ${(updated.radiusMeters / 1000).toFixed(2)} km) para avisar a más vecinos en el sector.`
+                            );
+                          }
+                        }}
+                        activeScale={0.93}
+                        accessibilityLabel="Ampliar 150 metros el área de búsqueda">
+                        <Ionicons name="radio-outline" size={14} color="#0B192C" />
+                        <Text style={styles.testAdvanceBtnText}>📡 Ampliar +150m</Text>
+                      </InteractivePressable>
+
+                      {pendingSightingsForThisAlert.length > 0 && (
+                        <InteractivePressable
+                          style={[styles.testAdvanceBtn, styles.ownerValidateHighlightBtn]}
+                          onPress={() => {
+                            setSelectedSightingToValidate(pendingSightingsForThisAlert[0]);
+                            setIsValidationModalVisible(true);
+                          }}
+                          activeScale={0.93}
+                          accessibilityLabel="Validar avistamientos pendientes">
+                          <Ionicons name="notifications" size={14} color="#FF6500" />
+                          <Text style={[styles.testSightingBtnText, styles.ownerValidateHighlightText]}>
+                            Validar ({pendingSightingsForThisAlert.length})
+                          </Text>
+                        </InteractivePressable>
+                      )}
+                    </>
                   ) : (
                     <InteractivePressable
                       style={[styles.testAdvanceBtn, styles.neighborReportBtn]}
