@@ -1,0 +1,15 @@
+{
+  "name": "notapplone-gps-bridge",
+  "version": "1.0.0",
+  "description": "Micro-puente TCP de alto rendimiento para rastreadores SinoTrack ST-905 hacia Supabase Realtime",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "simulate": "node simulate-gps.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.45.0",
+    "dotenv": "^16.4.5"
+  }
+}
+

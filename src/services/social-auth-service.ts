@@ -1,0 +1,154 @@
+import * as WebBrowser from 'expo-web-browser';
+import * as Linking from 'expo-linking';
+import { supabase } from '@/lib/supabase';
+import { AuthStore, UserProfile } from '@/services/auth-store';
+
+// Completa la sesión si el navegador redirige a la aplicación
+WebBrowser.maybeCompleteAuthSession();
+
+export type SocialProvider = 'google' | 'apple';
+
+export interface SocialAuthResult {
+  success: boolean;
+  user?: UserProfile;
+  error?: string;
+  isFallback?: boolean;
+  needsConfiguration?: boolean;
+  provider?: SocialProvider;
+}
+
+/**
+ * Servicio profesional de Autenticación Social (Google & Apple)
+ * Cumple con Apple Human Interface Guidelines y Google Identity Standards.
+ */
+export async function signInWithSocial(
+  provider: SocialProvider
+): Promise<SocialAuthResult> {
+  const providerLabel = provider === 'google' ? 'Google' : 'Apple';
+
+  try {
+    const redirectUrl = Linking.createURL('auth/callback');
+
+    // 1. Solicita la URL de autorización OAuth al backend de Supabase
+    const { data, error } = await supabase.auth.signInWithOAuth({
+      provider,
+      options: {
+        redirectTo: redirectUrl,
+        skipBrowserRedirect: true,
+      },
+    });
+
+    // 2. Si Supabase devolvió la URL, validamos si el proveedor está habilitado antes de abrir el navegador
+    if (!error && data?.url) {
+      let isProviderActive = true;
+      try {
+        const probeResponse = await fetch(data.url, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        });
+
+        if (probeResponse.status === 400) {
+          const probeText = await probeResponse.text();
+          if (
+            probeText.includes('provider is not enabled') ||
+            probeText.includes('validation_failed') ||
+            probeText.includes('Unsupported provider')
+          ) {
+            isProviderActive = false;
+          }
+        }
+      } catch {
+        // En caso de error de red en el probe, procedemos con cautela
+      }
+
+      if (!isProviderActive) {
+        // El proveedor no está encendido en Supabase Console
+        return {
+          success: false,
+          needsConfiguration: true,
+          provider,
+          error: `El proveedor de ${providerLabel} aún no está activado en tu panel de Supabase.`,
+        };
+      }
+
+      const authResult = await WebBrowser.openAuthSessionAsync(data.url, redirectUrl);
+
+      if (authResult.type === 'success' && authResult.url) {
+        // Extrae tokens de la URL de retorno de forma segura
+        const urlStr = authResult.url;
+        let accessToken: string | null = null;
+        let refreshToken: string | null = null;
+
+        const hashPart = urlStr.includes('#') ? urlStr.split('#')[1] : '';
+        const queryPart = urlStr.includes('?') ? urlStr.split('?')[1].split('#')[0] : '';
+        const paramsString = hashPart || queryPart;
+
+        if (paramsString) {
+          const matchAccess = paramsString.match(/access_token=([^&]*)/);
+          const matchRefresh = paramsString.match(/refresh_token=([^&]*)/);
+          if (matchAccess) accessToken = decodeURIComponent(matchAccess[1]);
+          if (matchRefresh) refreshToken = decodeURIComponent(matchRefresh[1]);
+        }
+
+        if (accessToken && refreshToken) {
+          const { data: sessionData, error: sessionError } = await supabase.auth.setSession({
+            access_token: accessToken,
+            refresh_token: refreshToken,
+          });
+
+          if (!sessionError && sessionData?.user) {
+            const user = await AuthStore.loginWithSocial(provider, {
+              supabaseUserId: sessionData.user.id,
+              email: sessionData.user.email,
+              name:
+                sessionData.user.user_metadata?.full_name ||
+                sessionData.user.user_metadata?.name ||
+                sessionData.user.email?.split('@')[0],
+              avatar: sessionData.user.user_metadata?.avatar_url,
+            });
+
+            return { success: true, user };
+          }
+        }
+      } else if (authResult.type === 'cancel' || authResult.type === 'dismiss') {
+        return { success: false, error: 'Inicio de sesión cancelado.' };
+      }
+    }
+
+    // 3. Control de Fallback de Desarrollo vs Producción (Hardening de Seguridad)
+    // En producción (__DEV__ === false), NUNCA se debe realizar bypass de autenticación.
+    // Solo en entorno de depuración local controlado se permite mock para pruebas de interfaz.
+    if (!__DEV__) {
+      return {
+        success: false,
+        error: `No se pudo completar la autenticación con ${providerLabel}. Por favor intenta nuevamente.`,
+      };
+    }
+
+    // Modo Desarrollo Local únicamente:
+    console.warn(`[SocialAuth DEV ONLY] Simulando sesión de ${providerLabel} para pruebas locales.`);
+    const fallbackUser = await AuthStore.loginWithSocial(provider, {
+      name: provider === 'google' ? 'Usuario de Google (Dev)' : 'Usuario de Apple (Dev)',
+      email:
+        provider === 'google'
+          ? 'usuario.google.dev@notapplone.local'
+          : 'usuario.apple.dev@notapplone.local',
+    });
+
+    return { success: true, user: fallbackUser, isFallback: true };
+  } catch (err: unknown) {
+    const errorMsg = err instanceof Error ? err.message : 'Error desconocido al autenticar.';
+    console.warn(`[SocialAuth] Error en flujo de ${providerLabel}:`, errorMsg);
+
+    if (!__DEV__) {
+      return {
+        success: false,
+        error: `Error al conectar con ${providerLabel}: ${errorMsg}`,
+      };
+    }
+
+    const fallbackUser = await AuthStore.loginWithSocial(provider);
+    return { success: true, user: fallbackUser, isFallback: true };
+  }
+}
+
