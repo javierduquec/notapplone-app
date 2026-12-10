@@ -174,6 +174,19 @@ export default function RegistrarObjetoScreen() {
       const currentUser = AuthStore.getCurrentUser();
       const ownerId = currentUser.id || 'usr-current';
 
+      // 🔒 Validar que el IMEI del GPS no esté registrado ya en otra cuenta u objeto
+      if (hasGpsDevice && gpsImei.trim()) {
+        const normalizedImei = gpsImei.trim();
+        const imeiAlreadyRegistered = await VaultStore.isGpsImeiRegistered(normalizedImei);
+        if (imeiAlreadyRegistered) {
+          Alert.alert(
+            '⚠️ Ese GPS ya está registrado',
+            `El número de IMEI "${normalizedImei}" ya está vinculado a otro objeto en NOTAPPLONE.\n\nPara poder registrarlo en otra cuenta u objeto, el propietario actual debe desvincular el GPS o borrar el objeto de su Bóveda.`
+          );
+          return;
+        }
+      }
+
       // ☁️ Subir foto y documento a Supabase Storage para que nunca se pierdan al borrar caché
       const cloudPhotoUri = photoUri
         ? await uploadAssetPhotoToCloud(photoUri, 'assets', ownerId)

@@ -339,6 +339,45 @@ export const VaultStore = {
     return updated;
   },
 
+  // 🔒 Verifica si un IMEI GPS ya está registrado en otro objeto o cuenta (local + Supabase)
+  async isGpsImeiRegistered(imei: string, excludeAssetId?: string): Promise<boolean> {
+    const normalized = (imei || '').trim();
+    if (!normalized) return false;
+
+    // 1. Verificación inmediata en memoria local
+    const existsLocally = assets.some(
+      (a) => a.id !== excludeAssetId && (a.gpsImei || '').trim() === normalized
+    );
+    if (existsLocally) return true;
+
+    // 2. Verificación global en Supabase (a través de todas las cuentas)
+    try {
+      const { data: rpcResult, error: rpcError } = await supabase.rpc('check_gps_imei_in_use', {
+        p_imei: normalized,
+        p_exclude_asset_id: excludeAssetId || null,
+      });
+
+      if (!rpcError && typeof rpcResult === 'boolean') {
+        return rpcResult;
+      }
+
+      // Respaldo si aún no se ejecutó la función RPC en Supabase
+      const { data: rows, error: queryError } = await supabase
+        .from('notapplone_vault_assets')
+        .select('id')
+        .eq('gps_imei', normalized)
+        .limit(2);
+
+      if (!queryError && Array.isArray(rows)) {
+        return rows.some((r: { id: string }) => r.id !== excludeAssetId);
+      }
+    } catch (err) {
+      console.warn('[VaultStore.isGpsImeiRegistered]:', err);
+    }
+
+    return false;
+  },
+
   // 📡 Vincular dispositivo GPS físico (ej. SinoTrack ST-904L / ST-905)
   linkGpsDevice(assetId: string, imei: string, model: string = 'SinoTrack 4G (ST-904L / ST-905)') {
     let updated: RegisteredAsset | undefined;

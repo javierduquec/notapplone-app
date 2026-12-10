@@ -9,6 +9,7 @@ import {
   Alert,
   TouchableOpacity,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { BlurView } from 'expo-blur';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,33 +28,48 @@ interface GpsLinkModalProps {
 export function GpsLinkModal({ visible, asset, onClose }: GpsLinkModalProps) {
   const insets = useSafeAreaInsets();
   const [imei, setImei] = useState('');
-  const [isCopied, setIsCopied] = useState<string | null>(null);
+  const [isCheckingImei, setIsCheckingImei] = useState(false);
 
   useEffect(() => {
-    if (asset?.gpsImei) {
-      setImei(asset.gpsImei);
-    } else {
-      setImei('');
-    }
+    const nextImei = asset?.gpsImei || '';
+    const timer = setTimeout(() => {
+      setImei(nextImei);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [asset]);
 
   if (!asset) return null;
 
-  const handleSave = () => {
-    if (!imei.trim()) {
+  const handleSave = async () => {
+    const normalizedImei = imei.trim();
+    if (!normalizedImei) {
       Alert.alert(
         'ID Requerido',
-        'Ingresa el número de ID / IMEI de 10 dígitos que aparece en la etiqueta trasera del SinoTrack ST-905.'
+        'Ingresa el número de ID / IMEI de 10 dígitos que aparece en la etiqueta trasera del SinoTrack ST-904L / ST-905.'
       );
       return;
     }
 
-    VaultStore.linkGpsDevice(asset.id, imei.trim(), 'SinoTrack 4G (ST-904L / ST-905)');
-    Alert.alert(
-      '✅ GPS Vinculado con Éxito',
-      `El GPS SinoTrack (ID: ${imei.trim()}) ha sido asociado a "${asset.identifier}".\n\nRecuerda enviar los comandos SMS a la SIM Card para que comience a transmitir sus coordenadas satelitales.`
-    );
-    onClose();
+    setIsCheckingImei(true);
+    try {
+      const alreadyRegistered = await VaultStore.isGpsImeiRegistered(normalizedImei, asset.id);
+      if (alreadyRegistered) {
+        Alert.alert(
+          '⚠️ Ese GPS ya está registrado',
+          `El número de IMEI "${normalizedImei}" ya está vinculado a otro objeto en NOTAPPLONE.\n\nPara poder registrarlo en otra cuenta u objeto, el propietario actual debe desvincular el GPS o borrar el objeto de su Bóveda.`
+        );
+        return;
+      }
+
+      VaultStore.linkGpsDevice(asset.id, normalizedImei, 'SinoTrack 4G (ST-904L / ST-905)');
+      Alert.alert(
+        '✅ GPS Vinculado con Éxito',
+        `El GPS SinoTrack (ID: ${normalizedImei}) ha sido asociado a "${asset.identifier}".\n\nRecuerda enviar los comandos SMS a la SIM Card para que comience a transmitir sus coordenadas satelitales.`
+      );
+      onClose();
+    } finally {
+      setIsCheckingImei(false);
+    }
   };
 
   const handleUnlink = () => {
@@ -101,9 +117,7 @@ export function GpsLinkModal({ visible, asset, onClose }: GpsLinkModalProps) {
     );
   };
 
-  const handleCopyCommand = (label: string, cmd: string) => {
-    setIsCopied(label);
-    setTimeout(() => setIsCopied(null), 2500);
+  const handleCopyCommand = (_label: string, cmd: string) => {
     Alert.alert(
       'Comando SMS',
       `Envía este mensaje de texto exacto al número de la SIM del GPS:\n\n${cmd}\n\n(La clave de fábrica es 0000).`
@@ -182,13 +196,23 @@ export function GpsLinkModal({ visible, asset, onClose }: GpsLinkModalProps) {
               {/* BOTONES DE GUARDADO / ACCIONES */}
               <View style={styles.actionButtonsCol}>
                 <InteractivePressable
-                  style={styles.btnSaveGps}
-                  onPress={handleSave}
+                  style={[styles.btnSaveGps, isCheckingImei && { opacity: 0.7 }]}
+                  onPress={() => {
+                    if (!isCheckingImei) handleSave();
+                  }}
                   activeScale={0.97}
                   feedbackMode="spring">
-                  <Ionicons name="save-outline" size={18} color="#FFFFFF" />
+                  {isCheckingImei ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Ionicons name="save-outline" size={18} color="#FFFFFF" />
+                  )}
                   <Text style={styles.btnSaveGpsText}>
-                    {asset.hasGpsDevice ? 'Actualizar Vinculación' : 'Guardar y Vincular GPS'}
+                    {isCheckingImei
+                      ? 'Verificando IMEI...'
+                      : asset.hasGpsDevice
+                        ? 'Actualizar Vinculación'
+                        : 'Guardar y Vincular GPS'}
                   </Text>
                 </InteractivePressable>
 
