@@ -667,7 +667,7 @@ export default function RadarScreen() {
                     <View style={styles.gpsSatelliteLiveBadge}>
                       <PulseBeacon color="#16A34A" size={5} glowSize={10} />
                       <Text style={styles.gpsSatelliteLiveBadgeText}>
-                        🛰️ GPS • {selectedAlert.gpsSpeedKmh || 0} KM/H
+                        🛰️ {selectedAlert.gpsSpeedKmh || 0} km/h
                       </Text>
                     </View>
                   )}
@@ -1690,13 +1690,16 @@ const styles = StyleSheet.create({
   alertDetailHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 6,
+    alignItems: 'flex-start',
+    gap: 8,
+    marginBottom: 8,
   },
   alertBadgeRow: {
+    flex: 1,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
   },
   criticalBadge: {
     backgroundColor: '#FEF2F2',
@@ -1743,17 +1746,18 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   closeCardButton: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#F1F5F9',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#E2E8F0',
     alignItems: 'center',
     justifyContent: 'center',
+    flexShrink: 0,
   },
   closeCardText: {
-    color: '#64748B',
-    fontSize: 13,
-    fontWeight: '700',
+    color: '#0B192C',
+    fontSize: 17,
+    fontWeight: '900',
   },
   alertTitle: {
     color: '#0B192C',

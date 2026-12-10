@@ -1,4 +1,4 @@
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useMemo, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { AlertItem, UserLocation } from '@/types/radar';
@@ -23,13 +23,18 @@ export function InteractiveRadarMap({
   centerCoords,
 }: InteractiveRadarMapProps) {
   const webViewRef = useRef<any>(null);
+  const [initialCoords] = useState(() => ({
+    lat: centerCoords?.latitude ?? selectedAlert?.latitude ?? userLocation?.latitude ?? 4.6768,
+    lng: centerCoords?.longitude ?? selectedAlert?.longitude ?? userLocation?.longitude ?? -74.0482,
+    zoom: centerCoords?.zoom ?? (selectedAlert ? 16 : (userLocation ? 15 : 14)),
+  }));
 
-  // Generamos el HTML interactivo con Leaflet y CartoDB Dark Matter / Voyager (Default: Bogotá, Colombia)
-  const initialLat = centerCoords?.latitude ?? selectedAlert?.latitude ?? userLocation?.latitude ?? 4.6768;
-  const initialLng = centerCoords?.longitude ?? selectedAlert?.longitude ?? userLocation?.longitude ?? -74.0482;
-  const initialZoom = centerCoords?.zoom ?? (selectedAlert ? 16 : (userLocation ? 15 : 14));
-
-  const htmlContent = `
+  // Memorizamos el HTML para que el WebView de Android NUNCA se recargue cuando llegan nuevas coordenadas GPS
+  const htmlContent = useMemo(() => {
+    const initialLat = initialCoords.lat;
+    const initialLng = initialCoords.lng;
+    const initialZoom = initialCoords.zoom;
+    return `
 <!DOCTYPE html>
 <html>
 <head>
@@ -415,9 +420,9 @@ export function InteractiveRadarMap({
     }
     window.flyToCoords = flyToCoords;
 
-    // Inicializar datos si existen
-    ${userLocation ? `updateUserLocation(${userLocation.latitude}, ${userLocation.longitude});` : ''}
-    ${activeAlerts.length > 0 ? `updateAlerts(${JSON.stringify(activeAlerts)});` : ''}
+    // Exponer funciones al puente nativo de Android/iOS
+    window.updateUserLocation = updateUserLocation;
+    window.updateAlerts = updateAlerts;
 
     // Escuchar mensajes de React Native (Tanto window como document para máxima compatibilidad con Android WebView)
     function handleNativeMessage(event) {
@@ -441,27 +446,34 @@ export function InteractiveRadarMap({
 </body>
 </html>
   `;
+  }, [initialCoords]);
 
-  // Actualizar ubicación en tiempo real sin recargar el WebView
+  // Actualizar ubicación del usuario en tiempo real sin recargar el WebView (V8 directo para Android)
   useEffect(() => {
     if (userLocation && webViewRef.current) {
-      const msg = JSON.stringify({
-        type: 'UPDATE_USER',
-        latitude: userLocation.latitude,
-        longitude: userLocation.longitude,
-      });
-      webViewRef.current.postMessage(msg);
+      const jsCode = `
+        if (typeof window.updateUserLocation === 'function') {
+          window.updateUserLocation(${userLocation.latitude}, ${userLocation.longitude});
+        }
+        true;
+      `;
+      webViewRef.current.injectJavaScript(jsCode);
     }
   }, [userLocation]);
 
-  // Actualizar alertas activas en tiempo real
+  // Actualizar alertas y pines GPS SinoTrack en tiempo real sin recargar el WebView
   useEffect(() => {
     if (webViewRef.current) {
-      const msg = JSON.stringify({
-        type: 'UPDATE_ALERTS',
-        alerts: activeAlerts,
-      });
-      webViewRef.current.postMessage(msg);
+      const serialized = JSON.stringify(activeAlerts).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      const jsCode = `
+        try {
+          if (typeof window.updateAlerts === 'function') {
+            window.updateAlerts(JSON.parse('${serialized}'));
+          }
+        } catch (e) {}
+        true;
+      `;
+      webViewRef.current.injectJavaScript(jsCode);
     }
   }, [activeAlerts]);
 
@@ -519,7 +531,27 @@ export function InteractiveRadarMap({
         overScrollMode="never"
         onMessage={handleMessage}
         onLoadEnd={() => {
-          if (centerCoords && webViewRef.current) {
+          if (!webViewRef.current) return;
+          if (userLocation) {
+            webViewRef.current.injectJavaScript(`
+              if (typeof window.updateUserLocation === 'function') {
+                window.updateUserLocation(${userLocation.latitude}, ${userLocation.longitude});
+              }
+              true;
+            `);
+          }
+          if (activeAlerts.length > 0) {
+            const serialized = JSON.stringify(activeAlerts).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            webViewRef.current.injectJavaScript(`
+              try {
+                if (typeof window.updateAlerts === 'function') {
+                  window.updateAlerts(JSON.parse('${serialized}'));
+                }
+              } catch (e) {}
+              true;
+            `);
+          }
+          if (centerCoords) {
             const targetZoom = centerCoords.zoom || 16;
             const js = `
               if (typeof window.flyToCoords === 'function') {

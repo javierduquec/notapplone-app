@@ -27,6 +27,45 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
 });
 
+// Control de intervalo dinámico por IMEI: 60s en alerta activa, 600s en modo reposo
+const ALERT_REPORT_INTERVAL_SEC = 60;
+const IDLE_REPORT_INTERVAL_SEC = 600;
+const lastIntervalByImei = new Map();
+
+function formatH02TimeUtc() {
+  const now = new Date();
+  const hh = String(now.getUTCHours()).padStart(2, '0');
+  const mm = String(now.getUTCMinutes()).padStart(2, '0');
+  const ss = String(now.getUTCSeconds()).padStart(2, '0');
+  return `${hh}${mm}${ss}`;
+}
+
+function syncDeviceUploadInterval(socket, gpsImei, hasActiveAlert) {
+  const targetMode = hasActiveAlert ? 'alert' : 'idle';
+  const targetSeconds = hasActiveAlert ? ALERT_REPORT_INTERVAL_SEC : IDLE_REPORT_INTERVAL_SEC;
+  const prev = lastIntervalByImei.get(gpsImei);
+  const nowMs = Date.now();
+
+  // Reenviar si cambió de modo (normal <-> alerta) o cada 10 min en alerta por si el GPS se reinició
+  const shouldSend =
+    !prev ||
+    prev.mode !== targetMode ||
+    (hasActiveAlert && nowMs - prev.sentAt > 10 * 60 * 1000);
+
+  if (!shouldSend || socket.destroyed) return;
+
+  const cmd = `*HQ,${gpsImei},D1,${formatH02TimeUtc()},${targetSeconds},1#`;
+  try {
+    socket.write(cmd);
+    lastIntervalByImei.set(gpsImei, { mode: targetMode, sentAt: nowMs });
+    console.log(
+      `[COMANDO H02 ENVIADO] IMEI: ${gpsImei} | Modo: ${targetMode.toUpperCase()} | Intervalo: ${targetSeconds}s | Trama: ${cmd}`
+    );
+  } catch (err) {
+    console.warn(`[COMANDO H02 ERROR] IMEI ${gpsImei}:`, err.message);
+  }
+}
+
 /**
  * Convierte el formato NMEA/H02 de SinoTrack (DDMM.MMMM) a Grados Decimales estándar
  * Ejemplo: 0438.9142, N -> 4 + (38.9142 / 60) = 4.648570
@@ -118,7 +157,7 @@ const server = net.createServer((socket) => {
             );
 
             // 1. Actualizar alerta activa asociada a este GPS (si existe una emergencia vigente)
-            const { error: errAlert } = await supabase
+            const { data: updatedAlerts, error: errAlert } = await supabase
               .from('notapplone_alerts')
               .update({
                 latitude: lat,
@@ -127,13 +166,20 @@ const server = net.createServer((socket) => {
                 gps_conectado: true,
                 gps_ultimo_reporte: nowIso,
               })
-              .eq('gps_imei', gpsImei);
+              .eq('gps_imei', gpsImei)
+              .eq('status', 'activa')
+              .select('id');
+
+            const hasActiveAlert = Array.isArray(updatedAlerts) && updatedAlerts.length > 0;
 
             if (errAlert) {
               console.warn(`[SUPABASE ALERTS] Error al actualizar IMEI ${gpsImei}:`, errAlert.message);
-            } else {
-              console.log(`[SUPABASE ALERTS] Coordenada de alerta reubicada en tiempo real para IMEI ${gpsImei}`);
+            } else if (hasActiveAlert) {
+              console.log(`[SUPABASE ALERTS] Coordenada de alerta activa reubicada en tiempo real para IMEI ${gpsImei}`);
             }
+
+            // Ajustar frecuencia del rastreador automáticamente: 60s en alerta, 600s en reposo
+            syncDeviceUploadInterval(socket, gpsImei, hasActiveAlert);
 
             // 2. Actualizar la pertenencia en la Bóveda del usuario
             const { error: errVault } = await supabase
