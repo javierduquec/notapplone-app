@@ -716,83 +716,67 @@ export default function RadarScreen() {
                 </InteractivePressable>
               )}
 
-              {/* SECCIÓN DE RADIO DINÁMICO EXPANSIVO EN SOFT BENTO CARD */}
-              <View style={styles.expansionSoftCard}>
-                <View style={styles.expansionPillsRow}>
-                  <View style={styles.radiusPill}>
-                    <Text style={styles.radiusPillText}>
-                      📡 Radio: {(selectedAlert.radiusMeters / 1000).toFixed(1)} km
-                    </Text>
-                  </View>
-                  {selectedAlert.expansionIntervalMinutes > 0 && (
-                    <View style={styles.expansionStepPill}>
-                      <Text style={styles.expansionStepPillText}>
-                        ⚡ +{selectedAlert.metersPerExpansion}m / {selectedAlert.expansionIntervalMinutes}m
+              {/* SECCIÓN DE RADIO DINÁMICO EXPANSIVO (SOLO PARA EL PROPIETARIO DE LA ALERTA) */}
+              {isCurrentUserOwner(selectedAlert) && (
+                <View style={styles.expansionSoftCard}>
+                  <View style={styles.expansionPillsRow}>
+                    <View style={styles.radiusPill}>
+                      <Text style={styles.radiusPillText}>
+                        📡 Radio: {(selectedAlert.radiusMeters / 1000).toFixed(1)} km
                       </Text>
                     </View>
-                  )}
-                </View>
-                <Text style={styles.expansionSubtitle}>
-                  {selectedAlert.expansionIntervalMinutes > 0
-                    ? `El radio de auxilio se amplía +${selectedAlert.metersPerExpansion}m para avisar a más cuadrantes.`
-                    : 'Radio fijo comunitario de auxilio vecinal.'}
-                </Text>
+                    {selectedAlert.expansionIntervalMinutes > 0 && (
+                      <View style={styles.expansionStepPill}>
+                        <Text style={styles.expansionStepPillText}>
+                          ⚡ +{selectedAlert.metersPerExpansion}m / {selectedAlert.expansionIntervalMinutes}m
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                  <Text style={styles.expansionSubtitle}>
+                    {selectedAlert.expansionIntervalMinutes > 0
+                      ? `El radio de auxilio se amplía +${selectedAlert.metersPerExpansion}m para avisar a más cuadrantes.`
+                      : 'Radio fijo comunitario de auxilio vecinal.'}
+                  </Text>
 
-                {/* Botones de acción táctica con pills amigables */}
-                <View style={styles.expansionTestButtonsRow}>
-                  {isCurrentUserOwner(selectedAlert) ? (
-                    <>
-                      <InteractivePressable
-                        style={styles.testAdvanceBtn}
-                        onPress={() => {
-                          const updated = RadarStore.expandAlertRadius(selectedAlert.id, 150);
-                          if (updated) {
-                            setSelectedAlert(updated);
-                            Alert.alert(
-                              '📡 Área de Búsqueda Ampliada',
-                              `Se amplió el radio de cobertura +150 metros (nuevo radio: ${(updated.radiusMeters / 1000).toFixed(2)} km) para avisar a más vecinos en el sector.`
-                            );
-                          }
-                        }}
-                        activeScale={0.93}
-                        accessibilityLabel="Ampliar 150 metros el área de búsqueda">
-                        <Ionicons name="radio-outline" size={14} color="#0B192C" />
-                        <Text style={styles.testAdvanceBtnText}>📡 Ampliar +150m</Text>
-                      </InteractivePressable>
-
-                      {pendingSightingsForThisAlert.length > 0 && (
-                        <InteractivePressable
-                          style={[styles.testAdvanceBtn, styles.ownerValidateHighlightBtn]}
-                          onPress={() => {
-                            setSelectedSightingToValidate(pendingSightingsForThisAlert[0]);
-                            setIsValidationModalVisible(true);
-                          }}
-                          activeScale={0.93}
-                          accessibilityLabel="Validar avistamientos pendientes">
-                          <Ionicons name="notifications" size={14} color="#FF6500" />
-                          <Text style={[styles.testSightingBtnText, styles.ownerValidateHighlightText]}>
-                            Validar ({pendingSightingsForThisAlert.length})
-                          </Text>
-                        </InteractivePressable>
-                      )}
-                    </>
-                  ) : (
+                  {/* Botones de acción táctica para el dueño */}
+                  <View style={styles.expansionTestButtonsRow}>
                     <InteractivePressable
-                      style={[styles.testAdvanceBtn, styles.neighborReportBtn]}
+                      style={styles.testAdvanceBtn}
                       onPress={() => {
-                        router.push({
-                          pathname: '/camara',
-                          params: { alertId: selectedAlert.id, title: selectedAlert.title },
-                        });
+                        const updated = RadarStore.expandAlertRadius(selectedAlert.id, 150);
+                        if (updated) {
+                          setSelectedAlert(updated);
+                          Alert.alert(
+                            '📡 Área de Búsqueda Ampliada',
+                            `Se amplió el radio de cobertura +150 metros (nuevo radio: ${(updated.radiusMeters / 1000).toFixed(2)} km) para avisar a más vecinos en el sector.`
+                          );
+                        }
                       }}
                       activeScale={0.93}
-                      accessibilityLabel="Tomar foto en vivo del bien extraviado">
-                      <Ionicons name="camera" size={14} color="#FF6500" />
-                      <Text style={styles.neighborReportBtnText}>📸 Reportar Foto</Text>
+                      accessibilityLabel="Ampliar 150 metros el área de búsqueda">
+                      <Ionicons name="radio-outline" size={14} color="#0B192C" />
+                      <Text style={styles.testAdvanceBtnText}>📡 Ampliar +150m</Text>
                     </InteractivePressable>
-                  )}
+
+                    {pendingSightingsForThisAlert.length > 0 && (
+                      <InteractivePressable
+                        style={[styles.testAdvanceBtn, styles.ownerValidateHighlightBtn]}
+                        onPress={() => {
+                          setSelectedSightingToValidate(pendingSightingsForThisAlert[0]);
+                          setIsValidationModalVisible(true);
+                        }}
+                        activeScale={0.93}
+                        accessibilityLabel="Validar avistamientos pendientes">
+                        <Ionicons name="notifications" size={14} color="#FF6500" />
+                        <Text style={[styles.testSightingBtnText, styles.ownerValidateHighlightText]}>
+                          Validar ({pendingSightingsForThisAlert.length})
+                        </Text>
+                      </InteractivePressable>
+                    )}
+                  </View>
                 </View>
-              </View>
+              )}
 
               {/* ETIQUETA CLARA DE PROPIEDAD: DUEÑO VS VECINO */}
               <View style={isCurrentUserOwner(selectedAlert) ? styles.ownerBadgeBox : styles.neighborBadgeBox}>

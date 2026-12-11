@@ -264,6 +264,16 @@ export function InteractiveRadarMap({
       updateVectorLines();
     }
 
+    function escapeHtml(value) {
+      if (value === null || value === undefined) return '';
+      return String(value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     function updateAlerts(alertsList) {
       // Limpiar anteriores
       Object.keys(alertMarkers).forEach(function(id) {
@@ -289,8 +299,10 @@ export function InteractiveRadarMap({
       alertsList.forEach(function(alert) {
         var emojiMap = { pet: '🐶', vehicle: '🚗', bicycle: '🚲', business: '🏪', person: '👤', truck: '🚛' };
         var emoji = emojiMap[alert.type || alert.assetType] || '📍';
-        var addressHtml = alert.address
-          ? '<div style="font-size:8px;color:#94a3b8;margin-top:2px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📍 ' + alert.address + '</div>'
+        var safeTitle = escapeHtml(alert.title || '');
+        var safeAddress = escapeHtml(alert.address || '');
+        var addressHtml = safeAddress
+          ? '<div style="font-size:8px;color:#94a3b8;margin-top:2px;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">📍 ' + safeAddress + '</div>'
           : '';
         var radiusKm = ((alert.radiusMeters || 1000) / 1000).toFixed(1);
         var radiusHtml = '<div style="font-size:8px;color:#facc15;margin-top:2px;font-weight:900;">📡 Radio: ' + radiusKm + ' km</div>';
@@ -306,10 +318,10 @@ export function InteractiveRadarMap({
         var om = null;
         // Si tiene origen previo diferente (trayectoria de robo/escape)
         if (alert.hasRelocatedBySighting && alert.originalLatitude && (alert.originalLatitude !== alert.latitude || alert.originalLongitude !== alert.longitude)) {
-          // 1. Marcador del origen del robo
+          // 1. Marcador del origen del robo (el click se maneja vía Leaflet m.on('click'), sin onclick inline)
           var originIcon = L.divIcon({
             className: 'origin-marker',
-            html: '<div onclick="window.notifyNativeSelect(\\'" + alert.id + "\\')" style="cursor:pointer;display:flex;flex-direction:column;align-items:center;">' +
+            html: '<div style="cursor:pointer;display:flex;flex-direction:column;align-items:center;">' +
                   '<div class="origin-beacon">🚨</div>' +
                   '<div class="origin-label">LUGAR DEL ROBO<br><span style="font-size:7px;color:#cbd5e1;">Toca para abrir</span></div>' +
                   '</div>',
@@ -334,9 +346,9 @@ export function InteractiveRadarMap({
 
         var alertIcon = L.divIcon({
           className: 'alert-marker',
-          html: '<div onclick="window.notifyNativeSelect(\\'" + alert.id + "\\')" style="cursor:pointer;display:flex;flex-direction:column;align-items:center;">' +
+          html: '<div style="cursor:pointer;display:flex;flex-direction:column;align-items:center;">' +
                 '<div class="alert-beacon">' + emoji + '</div>' +
-                '<div class="alert-label">' + gpsBadge + relocatedBadge + alert.title + addressHtml + radiusHtml + '</div>' +
+                '<div class="alert-label">' + gpsBadge + relocatedBadge + safeTitle + addressHtml + radiusHtml + '</div>' +
                 '</div>',
           iconSize: [170, 75],
           iconAnchor: [85, 14]
@@ -461,14 +473,14 @@ export function InteractiveRadarMap({
     }
   }, [userLocation]);
 
-  // Actualizar alertas y pines GPS SinoTrack en tiempo real sin recargar el WebView
+  // Actualizar alertas y pines GPS SinoTrack en tiempo real sin recargar el WebView (serialización segura URI-encoded)
   useEffect(() => {
     if (webViewRef.current) {
-      const serialized = JSON.stringify(activeAlerts).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+      const encoded = encodeURIComponent(JSON.stringify(activeAlerts));
       const jsCode = `
         try {
           if (typeof window.updateAlerts === 'function') {
-            window.updateAlerts(JSON.parse('${serialized}'));
+            window.updateAlerts(JSON.parse(decodeURIComponent('${encoded}')));
           }
         } catch (e) {}
         true;
@@ -541,11 +553,11 @@ export function InteractiveRadarMap({
             `);
           }
           if (activeAlerts.length > 0) {
-            const serialized = JSON.stringify(activeAlerts).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const encoded = encodeURIComponent(JSON.stringify(activeAlerts));
             webViewRef.current.injectJavaScript(`
               try {
                 if (typeof window.updateAlerts === 'function') {
-                  window.updateAlerts(JSON.parse('${serialized}'));
+                  window.updateAlerts(JSON.parse(decodeURIComponent('${encoded}')));
                 }
               } catch (e) {}
               true;

@@ -191,15 +191,6 @@ export default function UserDashboardScreen() {
           {/* Botones de acción rápida en cabecera */}
           <View style={styles.topActionsRow}>
             <InteractivePressable
-              style={styles.headerMapBtn}
-              onPress={() => handleOpenRadar()}
-              activeScale={0.92}
-              accessibilityLabel="Ver mi ubicación en el mapa">
-              <Ionicons name="map" size={15} color="#FFFFFF" />
-              <Text style={styles.headerMapBtnText}>Ver Mapa</Text>
-            </InteractivePressable>
-
-            <InteractivePressable
               style={styles.headerBtn}
               onPress={() => router.push('/welcome' as any)}
               activeScale={0.92}
@@ -361,36 +352,7 @@ export default function UserDashboardScreen() {
         </View>
 
         {/* ======================================================== */}
-        {/* BOTÓN PROMINENTE 1: VER MI UBICACIÓN EN EL MAPA          */}
-        {/* ======================================================== */}
-        <InteractivePressable
-          style={styles.btnMyMapHero}
-          onPress={() => handleOpenRadar()}
-          activeScale={0.96}
-          activeTranslateY={2}
-          feedbackMode="spring">
-          <View style={styles.btnMyMapHeroIconBox}>
-            <Ionicons name="map" size={24} color="#FFFFFF" />
-          </View>
-          <View style={styles.btnMyMapHeroTextCol}>
-            <View style={styles.mapHeroTitleRow}>
-              <Text style={styles.btnMyMapHeroTitle}>
-                📍 VER MI UBICACIÓN EN EL MAPA
-              </Text>
-              <View style={styles.livePulsePill}>
-                <PulseBeacon color="#FF6500" size={5} glowSize={10} />
-                <Text style={styles.livePulsePillText}>GPS EN VIVO</Text>
-              </View>
-            </View>
-            <Text style={styles.btnMyMapHeroSub}>
-              Abre el mapa interactivo NOTAPPLONE para ver tu posición satelital y el radio de 1.0 km.
-            </Text>
-          </View>
-          <Ionicons name="chevron-forward" size={20} color="#FF6500" />
-        </InteractivePressable>
-
-        {/* ======================================================== */}
-        {/* BOTÓN PROMINENTE 2: REGISTRAR COSAS NUEVAS               */}
+        {/* BOTÓN PROMINENTE: REGISTRAR NUEVA PERTENENCIA            */}
         {/* ======================================================== */}
         <InteractivePressable
           style={styles.btnRegisterNewHero}
@@ -439,7 +401,7 @@ export default function UserDashboardScreen() {
             contentContainerStyle={styles.assetsHorizontalScroll}>
             {myAssets.map((asset) => {
               const normAssetId = (asset.identifier || '').trim().toLowerCase();
-              const isInActiveAlert = activeAlerts.some((al) => {
+              const matchingAlert = activeAlerts.find((al) => {
                 if (asset.gpsImei && al.gpsImei && asset.gpsImei === al.gpsImei) return true;
                 const normTitle = (al.title || '').trim().toLowerCase();
                 const normId = (al.identifier || '').trim().toLowerCase();
@@ -448,6 +410,7 @@ export default function UserDashboardScreen() {
                   (normId.length > 0 && normId === normAssetId)
                 );
               });
+              const isInActiveAlert = !!matchingAlert;
 
               return (
                 <InteractivePressable
@@ -456,7 +419,13 @@ export default function UserDashboardScreen() {
                     styles.assetCardHorizontal,
                     isInActiveAlert && styles.assetCardInAlert,
                   ]}
-                  onPress={() => setSelectedAssetForDetail(asset)}
+                  onPress={() => {
+                    if (matchingAlert) {
+                      handleOpenRadar(matchingAlert.id);
+                    } else {
+                      setSelectedAssetForDetail(asset);
+                    }
+                  }}
                   activeScale={0.96}
                   activeTranslateY={2}
                   feedbackMode="spring">
@@ -778,10 +747,11 @@ export default function UserDashboardScreen() {
 
           <InteractivePressable
             style={styles.bottomNavItem}
-            onPress={() => handleOpenCameraSighting()}
-            activeScale={0.92}>
-            <Ionicons name="camera-outline" size={20} color="#64748B" />
-            <Text style={styles.bottomNavText}>Cámara</Text>
+            onPress={() => router.push('/completar-perfil' as any)}
+            activeScale={0.92}
+            accessibilityLabel="Abrir mi perfil">
+            <Ionicons name="person-outline" size={20} color="#64748B" />
+            <Text style={styles.bottomNavText}>Perfil</Text>
           </InteractivePressable>
         </BlurView>
       </View>
