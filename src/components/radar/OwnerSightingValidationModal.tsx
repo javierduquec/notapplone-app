@@ -49,7 +49,7 @@ export function OwnerSightingValidationModal({
             onClose();
             Alert.alert(
               '🎯 Radar Reubicado con Éxito',
-              `El radar ahora tiene como nuevo punto de partida las coordenadas del avistamiento.\n\nSe ha proyectado la trayectoria desde el lugar del robo original.`
+              `El radar ahora tiene como nuevo punto de partida las coordenadas del avistamiento.\n\nSe ha proyectado la trayectoria desde el lugar de la pérdida original.`
             );
           },
         },

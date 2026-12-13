@@ -794,7 +794,7 @@ export default function RadarScreen() {
                     🎯 RADAR REUBICADO POR AVISTAMIENTO CONFIRMADO
                   </Text>
                   <Text style={styles.relocatedNoticeSub}>
-                    Nuevo punto fijado a las {selectedAlert.relocatedAt}. Trayectoria desde el robo marcada en el mapa.
+                    Nuevo punto fijado a las {selectedAlert.relocatedAt}. Trayectoria desde el lugar de la pérdida marcada en el mapa.
                   </Text>
                 </View>
               )}

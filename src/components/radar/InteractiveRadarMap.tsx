@@ -309,7 +309,7 @@ export function InteractiveRadarMap({
 
         // Si el punto fue reubicado por avistamiento confirmado:
         var relocatedBadge = alert.hasRelocatedBySighting
-          ? '<div style="font-size:8px;color:#38bdf8;font-weight:900;letter-spacing:0.5px;">🎯 NUEVO PUNTO DE PARTIDA</div>'
+          ? '<div style="font-size:8px;color:#dc2626;font-weight:900;letter-spacing:0.5px;">🎯 ÚLTIMA UBICACIÓN VISTA</div>'
           : '';
         var gpsBadge = alert.hasGpsDevice
           ? '<div style="font-size:8px;color:#16a34a;font-weight:900;letter-spacing:0.5px;">🛰️ SEÑAL GPS SATELITAL</div>'
@@ -323,7 +323,7 @@ export function InteractiveRadarMap({
             className: 'origin-marker',
             html: '<div style="cursor:pointer;display:flex;flex-direction:column;align-items:center;">' +
                   '<div class="origin-beacon">🚨</div>' +
-                  '<div class="origin-label">LUGAR DEL ROBO<br><span style="font-size:7px;color:#cbd5e1;">Toca para abrir</span></div>' +
+                  '<div class="origin-label">LUGAR DE LA PÉRDIDA<br><span style="font-size:7px;color:#cbd5e1;">Toca para abrir</span></div>' +
                   '</div>',
             iconSize: [120, 48],
             iconAnchor: [60, 10]
@@ -372,8 +372,8 @@ export function InteractiveRadarMap({
           om.on('touchstart', sendSelectMessage);
         }
 
-        // Círculo principal dinámico (puramente visual, interactive: false para que no capture toques en el mapa)
-        var circleColor = alert.hasRelocatedBySighting ? '#38bdf8' : '#ef4444';
+        // Círculo principal dinámico en rojo (también en el último punto visto/reubicado)
+        var circleColor = '#ef4444';
         var outerCircle = L.circle([alert.latitude, alert.longitude], {
           radius: alert.radiusMeters || 1000,
           color: circleColor,
@@ -387,7 +387,7 @@ export function InteractiveRadarMap({
         // Núcleo térmico
         var innerCircle = L.circle([alert.latitude, alert.longitude], {
           radius: Math.min(250, (alert.radiusMeters || 1000) * 0.25),
-          color: alert.hasRelocatedBySighting ? '#38bdf8' : '#f87171',
+          color: '#f87171',
           weight: 1.5,
           opacity: 0.9,
           fillColor: circleColor,
