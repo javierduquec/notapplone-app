@@ -17,6 +17,7 @@
     },
     "android": {
       "package": "com.notapplone",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#F8FAFC",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

@@ -35,6 +35,7 @@ yarn-error.*
 .env.*
 !.env.example
 .env*.local
+google-services.json
 
 # typescript
 *.tsbuildinfo

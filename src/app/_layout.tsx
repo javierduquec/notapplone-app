@@ -1,4 +1,5 @@
 import React, { useEffect, useSyncExternalStore } from 'react';
+import * as Notifications from 'expo-notifications';
 import { Stack, DefaultTheme, ThemeProvider, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -7,22 +8,64 @@ import { EmergencyBroadcastStore } from '@/services/emergency-broadcast-store';
 import { NotificationService } from '@/services/notification-service';
 import { AuthStore } from '@/services/auth-store';
 import { VaultStore } from '@/services/vault-store';
+import { RadarStore } from '@/services/radar-store';
 
 export default function RootLayout() {
   const router = useRouter();
+  const authState = useSyncExternalStore(AuthStore.subscribe, AuthStore.getSnapshot);
   const emergencyState = useSyncExternalStore(
     EmergencyBroadcastStore.subscribe,
     EmergencyBroadcastStore.getSnapshot
   );
 
   useEffect(() => {
-    // Inicializar canal de notificaciones, restaurar sesión/perfil y bóveda personal
+    // Inicializar canal de notificaciones, radar en tiempo real, sesión y bóveda personal
     NotificationService.init();
+    RadarStore.syncNow();
     AuthStore.init().then(() => {
       const user = AuthStore.getCurrentUser();
       VaultStore.init(user?.id);
+      if (user?.id) {
+        NotificationService.registerAndSyncPushToken(user.id, user.name);
+      }
     });
-  }, []);
+
+    // Abrir directamente el mapa en la alerta cuando el usuario toca una notificación Push
+    const handleNotificationData = (data: Record<string, any> | undefined) => {
+      const alertId = typeof data?.alertId === 'string' ? data.alertId : undefined;
+      if (alertId) {
+        router.push({
+          pathname: '/radar',
+          params: { focusAlertId: alertId },
+        });
+      }
+    };
+
+    const responseSub = Notifications.addNotificationResponseReceivedListener((response) => {
+      handleNotificationData(response.notification.request.content.data as Record<string, any>);
+    });
+
+    Notifications.getLastNotificationResponseAsync()
+      .then((lastResponse) => {
+        if (lastResponse) {
+          handleNotificationData(
+            lastResponse.notification.request.content.data as Record<string, any>
+          );
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      responseSub.remove();
+    };
+  }, [router]);
+
+  // Re-sincronizar Push Token cuando cambia el usuario autenticado (ej. login con Google)
+  useEffect(() => {
+    if (authState.user?.id) {
+      NotificationService.registerAndSyncPushToken(authState.user.id, authState.user.name);
+    }
+  }, [authState.user?.id, authState.user?.name]);
 
   return (
     <SafeAreaProvider>

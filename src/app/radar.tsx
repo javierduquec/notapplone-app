@@ -24,6 +24,7 @@ import { RateHelpersModal } from '@/components/radar/RateHelpersModal';
 import { RadarStore, EXPANSION_PROFILES } from '@/services/radar-store';
 import { VaultStore } from '@/services/vault-store';
 import { AuthStore } from '@/services/auth-store';
+import { NotificationService } from '@/services/notification-service';
 import { AlertItem, SightingItem, UserLocation } from '@/types/radar';
 import { InteractivePressable, PulseBeacon } from '@/components/ui/InteractivePressable';
 import { Ionicons } from '@expo/vector-icons';
@@ -180,6 +181,13 @@ export default function RadarScreen() {
     }, 15000);
     return () => clearInterval(timer);
   }, []);
+
+  // Sincronizar última ubicación del celular para recibir notificaciones Push por cercanía
+  useEffect(() => {
+    if (userLocation?.latitude && userLocation?.longitude) {
+      NotificationService.updateUserPushLocation(userLocation.latitude, userLocation.longitude);
+    }
+  }, [userLocation?.latitude, userLocation?.longitude]);
 
   // Detectar modo selección de ubicación
   useEffect(() => {

@@ -217,9 +217,213 @@ const server = net.createServer((socket) => {
 
 server.listen(PORT, HOST, () => {
   console.log('================================================================');
-  console.log(`📡 PUENTE TCP NOTAPPLONE LISTO (Modo Seguro)`);
-  console.log(`Escuchando rastreadores SinoTrack ST-905 en ${HOST}:${PORT}`);
+  console.log(`📡 PUENTE TCP + PUSH NOTAPPLONE LISTO (Modo Seguro)`);
+  console.log(`Escuchando rastreadores SinoTrack ST-904L/905 en ${HOST}:${PORT}`);
   console.log(`Destino: Supabase Realtime (${SUPABASE_URL})`);
   console.log('================================================================');
 });
+
+// ==============================================================================
+// DESPACHADOR DE NOTIFICACIONES PUSH 24/7 (EXPO PUSH / FCM ANDROID / APNs iOS)
+// Despierta celulares cercanos aunque tengan la app cerrada o pantalla apagada.
+// ==============================================================================
+const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
+const dispatchedAlertPushIds = new Set();
+const dispatchedSightingPushIds = new Set();
+
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+async function sendExpoPushBatch(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) return;
+  for (let i = 0; i < messages.length; i += 100) {
+    const chunk = messages.slice(i, i + 100);
+    try {
+      const res = await fetch(EXPO_PUSH_URL, {
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Accept-encoding': 'gzip, deflate',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(chunk),
+      });
+      const data = await res.json().catch(() => ({}));
+      console.log(`[EXPO PUSH] Enviadas ${chunk.length} notificaciones (HTTP ${res.status})`, JSON.stringify(data).slice(0, 200));
+    } catch (err) {
+      console.warn('[EXPO PUSH ERROR]:', err.message);
+    }
+  }
+}
+
+async function dispatchEmergencyAlertPush(alertRow) {
+  if (!alertRow || !alertRow.id || alertRow.status !== 'activa') return;
+  if (dispatchedAlertPushIds.has(alertRow.id)) return;
+  dispatchedAlertPushIds.add(alertRow.id);
+
+  try {
+    const { data: tokens, error } = await supabase
+      .from('notapplone_push_tokens')
+      .select('expo_push_token, user_id, last_latitude, last_longitude');
+
+    if (error || !Array.isArray(tokens) || tokens.length === 0) return;
+
+    const alertLat = Number(alertRow.latitude);
+    const alertLng = Number(alertRow.longitude);
+    const maxNotifyRadiusMeters = Math.max(Number(alertRow.radius_meters) || 1000, 3000);
+
+    const targets = tokens.filter((t) => {
+      if (!t.expo_push_token || !t.expo_push_token.startsWith('ExponentPushToken[')) return false;
+      if (t.user_id && alertRow.owner_id && t.user_id === alertRow.owner_id) return false;
+
+      if (
+        typeof t.last_latitude === 'number' &&
+        typeof t.last_longitude === 'number' &&
+        !isNaN(alertLat) &&
+        !isNaN(alertLng)
+      ) {
+        const dist = haversineMeters(t.last_latitude, t.last_longitude, alertLat, alertLng);
+        return dist <= maxNotifyRadiusMeters;
+      }
+      // Si el dispositivo aún no reportó última ubicación, incluirlo para no perder emergencias
+      return true;
+    });
+
+    if (targets.length === 0) {
+      console.log(`[EXPO PUSH] Alerta ${alertRow.id}: sin dispositivos elegibles en el área.`);
+      return;
+    }
+
+    const messages = targets.map((t) => ({
+      to: t.expo_push_token,
+      sound: 'default',
+      priority: 'high',
+      channelId: 'emergency_alerts',
+      title: `🚨 ¡ALERTA VECINAL NOTAPPLONE!`,
+      body: `${alertRow.title || 'Emergencia activa'} • ${alertRow.address || 'Reportado cerca de tu sector'}`,
+      data: {
+        alertId: alertRow.id,
+        type: 'emergency_alert',
+      },
+    }));
+
+    await sendExpoPushBatch(messages);
+  } catch (err) {
+    console.warn('[PUSH ALERTA ERROR]:', err.message);
+  }
+}
+
+async function dispatchSightingPush(sightingRow) {
+  if (!sightingRow || !sightingRow.id || sightingRow.status !== 'pending_owner_validation') return;
+  if (dispatchedSightingPushIds.has(sightingRow.id)) return;
+  dispatchedSightingPushIds.add(sightingRow.id);
+
+  try {
+    const { data: alertRow } = await supabase
+      .from('notapplone_alerts')
+      .select('id, title, owner_id')
+      .eq('id', sightingRow.alert_id)
+      .single();
+
+    if (!alertRow || !alertRow.owner_id) return;
+
+    const { data: ownerTokens } = await supabase
+      .from('notapplone_push_tokens')
+      .select('expo_push_token')
+      .eq('user_id', alertRow.owner_id);
+
+    if (!Array.isArray(ownerTokens) || ownerTokens.length === 0) return;
+
+    const messages = ownerTokens
+      .filter((t) => t.expo_push_token && t.expo_push_token.startsWith('ExponentPushToken['))
+      .map((t) => ({
+        to: t.expo_push_token,
+        sound: 'default',
+        priority: 'high',
+        channelId: 'emergency_alerts',
+        title: `👁️ ¡Nuevo Avistamiento de ${alertRow.title || 'tu pertenencia'}!`,
+        body: `${sightingRow.reported_by || 'Un vecino'} envió una foto con GPS. Toca para verificar y mover el punto.`,
+        data: {
+          alertId: alertRow.id,
+          sightingId: sightingRow.id,
+          type: 'sighting',
+        },
+      }));
+
+    await sendExpoPushBatch(messages);
+  } catch (err) {
+    console.warn('[PUSH AVISTAMIENTO ERROR]:', err.message);
+  }
+}
+
+// Precargar alertas/avistamientos existentes al arrancar para no reenviar históricos
+async function initPushDispatcher() {
+  try {
+    const { data: existingAlerts } = await supabase
+      .from('notapplone_alerts')
+      .select('id')
+      .eq('status', 'activa');
+    if (Array.isArray(existingAlerts)) {
+      existingAlerts.forEach((a) => dispatchedAlertPushIds.add(a.id));
+    }
+
+    const { data: existingSightings } = await supabase
+      .from('notapplone_sightings')
+      .select('id')
+      .eq('status', 'pending_owner_validation');
+    if (Array.isArray(existingSightings)) {
+      existingSightings.forEach((s) => dispatchedSightingPushIds.add(s.id));
+    }
+
+    // Suscripción en tiempo real a nuevas alertas y avistamientos
+    supabase
+      .channel('notapplone_push_dispatcher')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'notapplone_alerts' },
+        (payload) => {
+          if (payload.new) dispatchEmergencyAlertPush(payload.new);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'notapplone_sightings' },
+        (payload) => {
+          if (payload.new) dispatchSightingPush(payload.new);
+        }
+      )
+      .subscribe((status) => {
+        console.log(`[PUSH DISPATCHER REALTIME] Estado: ${status}`);
+      });
+
+    // Respaldo cada 15s por si el socket Realtime se reconecta
+    setInterval(async () => {
+      try {
+        const { data: activeAlerts } = await supabase
+          .from('notapplone_alerts')
+          .select('id, title, address, latitude, longitude, radius_meters, owner_id, status')
+          .eq('status', 'activa');
+        if (Array.isArray(activeAlerts)) {
+          for (const a of activeAlerts) {
+            if (!dispatchedAlertPushIds.has(a.id)) {
+              await dispatchEmergencyAlertPush(a);
+            }
+          }
+        }
+      } catch {}
+    }, 15000);
+  } catch (err) {
+    console.warn('[PUSH DISPATCHER INIT ERROR]:', err.message);
+  }
+}
+
+initPushDispatcher();
 

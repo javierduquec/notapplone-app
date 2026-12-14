@@ -1,9 +1,42 @@
 import Constants from 'expo-constants';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AlertItem, AlertType, SightingItem, UserLocation } from '@/types/radar';
 import { supabase } from '@/lib/supabase';
 import { EmergencyBroadcastStore } from './emergency-broadcast-store';
 import { NotificationService } from './notification-service';
 import { AuthStore } from './auth-store';
+
+const NOTIFIED_ALERTS_STORAGE_KEY = '@notapplone_notified_alerts_v1';
+const notifiedAlertIds = new Set<string>();
+let notifiedAlertsLoaded = false;
+
+async function ensureNotifiedAlertsLoaded() {
+  if (notifiedAlertsLoaded) return;
+  notifiedAlertsLoaded = true;
+  try {
+    const raw = await AsyncStorage.getItem(NOTIFIED_ALERTS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        parsed.forEach((id) => {
+          if (typeof id === 'string') notifiedAlertIds.add(id);
+        });
+      }
+    }
+  } catch {
+    // fallback silencioso
+  }
+}
+
+function markAlertAsNotified(alertId: string) {
+  notifiedAlertIds.add(alertId);
+  try {
+    const recent = Array.from(notifiedAlertIds).slice(-100);
+    AsyncStorage.setItem(NOTIFIED_ALERTS_STORAGE_KEY, JSON.stringify(recent)).catch(() => {});
+  } catch {
+    // fallback silencioso
+  }
+}
 
 // Fórmulas tácticas de expansión por tipo de objeto según movilidad y velocidad promedio
 export const EXPANSION_PROFILES: Record<
@@ -224,25 +257,39 @@ async function syncWithSupabase() {
           lastSupabaseAlertsJson = rawAlertsJson;
           const mappedAlerts: AlertItem[] = dbAlerts.map(mapRowToAlert);
 
+          await ensureNotifiedAlertsLoaded();
+          const currentUserId = AuthStore.getCurrentUser()?.id;
+          const nowMs = Date.now();
+          const RECENT_WINDOW_MS = 30 * 60 * 1000; // 30 minutos
+
           if (!isInitialAlertSyncDone) {
-            mappedAlerts.forEach((a) => knownAlertIds.add(a.id));
             isInitialAlertSyncDone = true;
+            // Si al abrir la app hay una alerta muy reciente (<30 min) de otro usuario que aún no ha sonado aquí, dispararla una vez
+            const unseenRecent = mappedAlerts.filter(
+              (a) =>
+                a.ownerId !== currentUserId &&
+                !notifiedAlertIds.has(a.id) &&
+                nowMs - (a.createdAtMs || 0) <= RECENT_WINDOW_MS
+            );
+            mappedAlerts.forEach((a) => knownAlertIds.add(a.id));
+            if (unseenRecent.length > 0) {
+              const target = unseenRecent[0];
+              markAlertAsNotified(target.id);
+              EmergencyBroadcastStore.triggerIncomingAlert(target);
+            }
           } else {
             // Detectar alertas nuevas provenientes de otros usuarios en el área
-            const currentUserId = AuthStore.getCurrentUser()?.id;
             const incoming = mappedAlerts.filter(
-              (a) => !knownAlertIds.has(a.id) && a.ownerId !== currentUserId
+              (a) =>
+                !knownAlertIds.has(a.id) &&
+                !notifiedAlertIds.has(a.id) &&
+                a.ownerId !== currentUserId
             );
             mappedAlerts.forEach((a) => knownAlertIds.add(a.id));
             if (incoming.length > 0) {
               const target = incoming[0];
+              markAlertAsNotified(target.id);
               EmergencyBroadcastStore.triggerIncomingAlert(target);
-              NotificationService.triggerEmergencyNotification(
-                target.title,
-                target.address || 'Emergencia comunitaria en tu sector',
-                target.id,
-                target.photoUri
-              );
             }
           }
 
@@ -336,7 +383,11 @@ try {
             alerts = [newAlert, ...alerts.filter((a) => a.id !== newAlert.id)];
             notify();
             // 🚨 Alarma instantánea en milisegundos cuando otro usuario emite la alerta
-            EmergencyBroadcastStore.triggerIncomingAlert(newAlert);
+            const currentUserId = AuthStore.getCurrentUser()?.id;
+            if (newAlert.ownerId !== currentUserId && !notifiedAlertIds.has(newAlert.id)) {
+              markAlertAsNotified(newAlert.id);
+              EmergencyBroadcastStore.triggerIncomingAlert(newAlert);
+            }
           } else {
             syncWithSupabase();
           }
