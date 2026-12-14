@@ -23,7 +23,9 @@ export interface RegisteredAsset {
   color: string;
   brandOrBreed: string; // Raza o Marca/Modelo
   features: string; // Características únicas o señas particulares
-  photoUri: string; // Fotografía del objeto (expo-image-picker)
+  distinctiveMarkPhotoUri?: string; // Foto en vivo de la seña particular única
+  photoUri: string; // Fotografía principal del objeto
+  galleryPhotos?: string[]; // Hasta 4 fotografías en vivo para reconocimiento
   documentUri?: string; // Tarjeta de propiedad, cartilla, DNI o registro mercantil
   status: VerificationStatus;
   createdAt: string;

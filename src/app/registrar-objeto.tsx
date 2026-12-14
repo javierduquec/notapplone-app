@@ -95,13 +95,25 @@ export default function RegistrarObjetoScreen() {
   const [hasGpsDevice, setHasGpsDevice] = useState(false);
   const [gpsImei, setGpsImei] = useState('');
 
-  // Imágenes (expo-image-picker)
+  // Imágenes en vivo (hasta 4 fotos de galería + foto de seña particular + documento)
   const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [galleryPhotos, setGalleryPhotos] = useState<string[]>([]);
+  const [distinctiveMarkPhotoUri, setDistinctiveMarkPhotoUri] = useState<string | null>(null);
+  const [cameraCaptureTarget, setCameraCaptureTarget] = useState<
+    'main_photo' | 'gallery_extra' | 'distinctive_mark'
+  >('main_photo');
   const [documentUri, setDocumentUri] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Disparar cámara en vivo (Nivel 1: Anti-galería)
-  const handleOpenLiveAssetCamera = () => {
+  const handleOpenLiveAssetCamera = (
+    target: 'main_photo' | 'gallery_extra' | 'distinctive_mark' = 'main_photo'
+  ) => {
+    if (target === 'gallery_extra' && galleryPhotos.length >= 4) {
+      Alert.alert('Límite alcanzado', 'Puedes anexar hasta 4 fotografías en vivo por pertenencia.');
+      return;
+    }
+    setCameraCaptureTarget(target);
     setCameraModalMode('asset_photo');
     setIsCameraModalVisible(true);
   };
@@ -129,9 +141,33 @@ export default function RegistrarObjetoScreen() {
     setIsCameraModalVisible(true);
   };
 
-  // Callback al capturar foto física del bien
+  // Callback al capturar foto física del bien, galería adicional o seña particular
   const handleCaptureAssetPhoto = (result: LiveAssetCaptureResult) => {
+    if (cameraCaptureTarget === 'distinctive_mark') {
+      setDistinctiveMarkPhotoUri(result.photoUri);
+      return;
+    }
+
+    if (cameraCaptureTarget === 'gallery_extra') {
+      setGalleryPhotos((prev) => {
+        if (prev.length >= 4) return prev;
+        return [...prev, result.photoUri];
+      });
+      if (!photoUri) {
+        setPhotoUri(result.photoUri);
+        setIsLiveCaptured(true);
+        setCapturedAtIso(result.capturedAtIso);
+        setCaptureCoordinates({
+          latitude: result.latitude,
+          longitude: result.longitude,
+        });
+        setForensicHash(result.sha256Hash);
+      }
+      return;
+    }
+
     setPhotoUri(result.photoUri);
+    setGalleryPhotos((prev) => (prev.length === 0 ? [result.photoUri] : [result.photoUri, ...prev.slice(1, 4)]));
     setIsLiveCaptured(true);
     setCapturedAtIso(result.capturedAtIso);
     setCaptureCoordinates({
@@ -139,6 +175,17 @@ export default function RegistrarObjetoScreen() {
       longitude: result.longitude,
     });
     setForensicHash(result.sha256Hash);
+  };
+
+  const handleRemoveGalleryPhoto = (indexToRemove: number) => {
+    setGalleryPhotos((prev) => {
+      const next = prev.filter((_, idx) => idx !== indexToRemove);
+      setPhotoUri(next[0] || null);
+      if (next.length === 0) {
+        setIsLiveCaptured(false);
+      }
+      return next;
+    });
   };
 
   // Callback al escanear documento físico
@@ -187,10 +234,15 @@ export default function RegistrarObjetoScreen() {
         }
       }
 
-      // ☁️ Subir foto y documento a Supabase Storage para que nunca se pierdan al borrar caché
-      const cloudPhotoUri = photoUri
-        ? await uploadAssetPhotoToCloud(photoUri, 'assets', ownerId)
-        : '';
+      // ☁️ Subir fotos de galería (hasta 4), foto de seña particular y documento a Supabase Storage
+      const rawGallery = galleryPhotos.length > 0 ? galleryPhotos.slice(0, 4) : photoUri ? [photoUri] : [];
+      const cloudGalleryPhotos = await Promise.all(
+        rawGallery.map((uri) => uploadAssetPhotoToCloud(uri, 'assets', ownerId))
+      );
+      const cloudPhotoUri = cloudGalleryPhotos[0] || '';
+      const cloudMarkPhotoUri = distinctiveMarkPhotoUri
+        ? await uploadAssetPhotoToCloud(distinctiveMarkPhotoUri, 'assets', ownerId)
+        : undefined;
       const cloudDocumentUri = documentUri
         ? await uploadAssetPhotoToCloud(documentUri, 'documents', ownerId)
         : undefined;
@@ -204,7 +256,9 @@ export default function RegistrarObjetoScreen() {
         color: color.trim() || 'No especificado',
         brandOrBreed: brandOrBreed.trim() || 'Estándar',
         features: features.trim() || 'Sin detalles adicionales especificados.',
+        distinctiveMarkPhotoUri: cloudMarkPhotoUri,
         photoUri: cloudPhotoUri,
+        galleryPhotos: cloudGalleryPhotos,
         documentUri: cloudDocumentUri,
 
         // 🛡️ Nivel 1 & 2: Certificación Forense & Anti-Fraude Local
@@ -920,8 +974,14 @@ export default function RegistrarObjetoScreen() {
             </>
           )}
 
-          {/* CARACTERÍSTICAS COMUNES PARA TODOS */}
+          {/* CARACTERÍSTICAS COMUNES PARA TODOS: SEÑAS PARTICULARES + FOTO EN VIVO */}
           <Text style={styles.fieldLabel}>SEÑAS PARTICULARES / DISTINTIVOS ÚNICOS</Text>
+          <View style={styles.distinctiveMarkTipBox}>
+            <Ionicons name="sparkles" size={16} color="#FF6500" />
+            <Text style={styles.distinctiveMarkTipText}>
+              Esta seña particular única es la mejor prueba y ayuda para recuperar lo que te pertenece.
+            </Text>
+          </View>
           <TextInput
             style={[styles.textInput, styles.textArea]}
             placeholder={
@@ -929,7 +989,7 @@ export default function RegistrarObjetoScreen() {
                 ? 'Usa gafas, cicatriz en ceja, ropa habitual, accesorios...'
                 : selectedType === 'truck'
                 ? 'Tubos de escape cromados, letrero de empresa, franjas...'
-                : 'Cicatrices, accesorios fijos, rayones, calcomanías...'
+                : 'Cicatrices, manchas, accesorios fijos, rayones, calcomanías...'
             }
             placeholderTextColor="#64748b"
             value={features}
@@ -937,6 +997,50 @@ export default function RegistrarObjetoScreen() {
             multiline
             numberOfLines={3}
           />
+
+          {/* Foto en vivo de la seña particular (Opcional pero altamente recomendada) */}
+          {distinctiveMarkPhotoUri ? (
+            <View style={styles.distinctiveMarkPreviewRow}>
+              <Image source={{ uri: distinctiveMarkPhotoUri }} style={styles.distinctiveMarkThumb} />
+              <View style={{ flex: 1, gap: 6 }}>
+                <Text style={styles.distinctiveMarkPreviewTitle}>
+                  ✅ Foto de seña particular guardada
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <TouchableOpacity
+                    style={styles.actionBtnSmall}
+                    onPress={() => handleOpenLiveAssetCamera('distinctive_mark')}
+                    activeOpacity={0.8}>
+                    <Ionicons name="camera" size={14} color="#FF6500" />
+                    <Text style={styles.actionBtnTextSmall}>Cambiar</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.actionBtnSmall, { borderColor: '#FECACA', backgroundColor: '#FEF2F2' }]}
+                    onPress={() => setDistinctiveMarkPhotoUri(null)}
+                    activeOpacity={0.8}>
+                    <Ionicons name="trash-outline" size={14} color="#DC2626" />
+                    <Text style={[styles.actionBtnTextSmall, { color: '#DC2626' }]}>Quitar</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          ) : (
+            <TouchableOpacity
+              style={styles.distinctiveMarkCameraBtn}
+              onPress={() => handleOpenLiveAssetCamera('distinctive_mark')}
+              activeOpacity={0.85}>
+              <Ionicons name="camera-outline" size={18} color="#FF6500" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.distinctiveMarkCameraBtnTitle}>
+                  📸 Tomar foto en vivo de la seña particular
+                </Text>
+                <Text style={styles.distinctiveMarkCameraBtnSub}>
+                  Ej: una cicatriz, mancha, rayón, grabado o detalle único cercano
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color="#FF6500" />
+            </TouchableOpacity>
+          )}
         </View>
 
         {/* 3. DOCUMENTACIÓN VISUAL Y COMPROBANTES */}
@@ -974,7 +1078,7 @@ export default function RegistrarObjetoScreen() {
                   : 'Fotografía de la Pertenencia en Vivo'}
               </Text>
               <Text style={styles.uploadSubtitle}>
-                Obligatorio: Captura directa con la lente física del celular (Sin galería)
+                Obligatorio: Captura directa en vivo ({galleryPhotos.length}/4 fotos para mejor reconocimiento)
               </Text>
             </View>
           </View>
@@ -990,13 +1094,52 @@ export default function RegistrarObjetoScreen() {
                   </Text>
                 </View>
               )}
+
+              {/* Galería de hasta 4 fotos del objeto o mascota */}
+              <View style={styles.gallerySectionBox}>
+                <Text style={styles.gallerySectionLabel}>
+                  Galería de reconocimiento ({galleryPhotos.length}/4 fotos)
+                </Text>
+                <View style={styles.galleryThumbGrid}>
+                  {galleryPhotos.map((uri, index) => (
+                    <View key={`${uri}-${index}`} style={styles.galleryThumbWrap}>
+                      <Image source={{ uri }} style={styles.galleryThumbImg} />
+                      {index === 0 ? (
+                        <View style={styles.galleryPrimaryTag}>
+                          <Text style={styles.galleryPrimaryTagText}>Principal</Text>
+                        </View>
+                      ) : (
+                        <TouchableOpacity
+                          style={styles.galleryRemoveBtn}
+                          onPress={() => handleRemoveGalleryPhoto(index)}
+                          activeOpacity={0.8}>
+                          <Ionicons name="close" size={12} color="#FFFFFF" />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  ))}
+
+                  {galleryPhotos.length < 4 && (
+                    <TouchableOpacity
+                      style={styles.galleryAddSlotBtn}
+                      onPress={() => handleOpenLiveAssetCamera('gallery_extra')}
+                      activeOpacity={0.85}>
+                      <Ionicons name="add-circle-outline" size={22} color="#FF6500" />
+                      <Text style={styles.galleryAddSlotText}>
+                        Añadir ({galleryPhotos.length}/4)
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+
               <View style={styles.previewButtonsRow}>
                 <TouchableOpacity
                   style={styles.actionBtnSmall}
                   onPress={handleTakePhoto}
                   activeOpacity={0.8}>
                   <Ionicons name="camera" size={15} color="#FF6500" />
-                  <Text style={styles.actionBtnTextSmall}>Retomar Fotografía en Vivo</Text>
+                  <Text style={styles.actionBtnTextSmall}>Retomar Foto Principal</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -1004,7 +1147,7 @@ export default function RegistrarObjetoScreen() {
             <View>
               <TouchableOpacity
                 style={styles.btnLiveCameraFull}
-                onPress={handleOpenLiveAssetCamera}
+                onPress={() => handleOpenLiveAssetCamera('main_photo')}
                 activeOpacity={0.85}>
                 <View style={styles.btnLiveCameraIconWrap}>
                   <Ionicons name="camera" size={24} color="#FFFFFF" />
@@ -1924,5 +2067,139 @@ const styles = StyleSheet.create({
     color: '#64748B',
     fontSize: 11,
     fontWeight: '700',
+  },
+  distinctiveMarkTipBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FFF0E6',
+    borderWidth: 1,
+    borderColor: '#FFD7BE',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 10,
+  },
+  distinctiveMarkTipText: {
+    flex: 1,
+    color: '#9A3412',
+    fontSize: 12,
+    fontWeight: '700',
+    lineHeight: 16,
+  },
+  distinctiveMarkCameraBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.5,
+    borderColor: '#FFD7BE',
+    borderStyle: 'dashed',
+    borderRadius: 16,
+    padding: 12,
+    marginTop: 10,
+  },
+  distinctiveMarkCameraBtnTitle: {
+    color: '#0B192C',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  distinctiveMarkCameraBtnSub: {
+    color: '#64748B',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  distinctiveMarkPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+    borderRadius: 16,
+    padding: 10,
+    marginTop: 10,
+  },
+  distinctiveMarkThumb: {
+    width: 64,
+    height: 64,
+    borderRadius: 12,
+    backgroundColor: '#E2E8F0',
+  },
+  distinctiveMarkPreviewTitle: {
+    color: '#15803D',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  gallerySectionBox: {
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 4,
+    gap: 8,
+  },
+  gallerySectionLabel: {
+    color: '#0B192C',
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  galleryThumbGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  galleryThumbWrap: {
+    width: 72,
+    height: 72,
+    borderRadius: 14,
+    overflow: 'hidden',
+    position: 'relative',
+    backgroundColor: '#E2E8F0',
+  },
+  galleryThumbImg: {
+    width: '100%',
+    height: '100%',
+    resizeMode: 'cover',
+  },
+  galleryPrimaryTag: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: 'rgba(11, 25, 44, 0.78)',
+    paddingVertical: 2,
+    alignItems: 'center',
+  },
+  galleryPrimaryTagText: {
+    color: '#FFFFFF',
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  galleryRemoveBtn: {
+    position: 'absolute',
+    top: 4,
+    right: 4,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: 'rgba(220, 38, 38, 0.9)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  galleryAddSlotBtn: {
+    width: 72,
+    height: 72,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#FFD7BE',
+    borderStyle: 'dashed',
+    backgroundColor: '#FFF7ED',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+  },
+  galleryAddSlotText: {
+    color: '#C2410C',
+    fontSize: 9.5,
+    fontWeight: '800',
   },
 });

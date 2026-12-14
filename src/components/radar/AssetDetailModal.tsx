@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Modal,
   View,
@@ -33,6 +33,7 @@ export function AssetDetailModal({
   onEmitAlert,
 }: AssetDetailModalProps) {
   const router = useRouter();
+  const [selectedGalleryIndex, setSelectedGalleryIndex] = useState(0);
 
   if (!alert) return null;
 
@@ -76,6 +77,13 @@ export function AssetDetailModal({
 
   const { emoji: typeEmoji, label: typeLabel } = getCategoryMeta(alert.type);
 
+  const allPhotos: string[] = Array.isArray(alert.galleryPhotos) && alert.galleryPhotos.length > 0
+    ? alert.galleryPhotos.filter(Boolean).slice(0, 4)
+    : alert.photoUri
+    ? [alert.photoUri]
+    : [];
+  const activePhotoUri = allPhotos[selectedGalleryIndex] || allPhotos[0] || alert.photoUri;
+
   return (
     <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.backdrop}>
@@ -89,11 +97,11 @@ export function AssetDetailModal({
           </View>
 
           <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollContent}>
-            {/* 1. FOTO PRINCIPAL DEL OBJETO O MASCOTA */}
+            {/* 1. FOTO PRINCIPAL Y GALERÍA DEL OBJETO O MASCOTA (HASTA 4 FOTOS) */}
             <View style={styles.imageContainer}>
-              {alert.photoUri ? (
+              {activePhotoUri ? (
                 <Image
-                  source={{ uri: alert.photoUri }}
+                  source={{ uri: activePhotoUri }}
                   style={styles.heroImage}
                   contentFit="cover"
                   transition={250}
@@ -124,6 +132,26 @@ export function AssetDetailModal({
                 )}
               </View>
             </View>
+
+            {allPhotos.length > 1 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.galleryStrip}>
+                {allPhotos.map((uri, idx) => (
+                  <InteractivePressable
+                    key={`${uri}-${idx}`}
+                    onPress={() => setSelectedGalleryIndex(idx)}
+                    activeScale={0.94}
+                    style={[
+                      styles.galleryStripThumbWrap,
+                      idx === selectedGalleryIndex && styles.galleryStripThumbActive,
+                    ]}>
+                    <Image source={{ uri }} style={styles.galleryStripThumbImg} contentFit="cover" />
+                  </InteractivePressable>
+                ))}
+              </ScrollView>
+            )}
 
             {/* 2. IDENTIFICACIÓN Y TÍTULO */}
             <View style={styles.titleSection}>
@@ -162,6 +190,19 @@ export function AssetDetailModal({
               <Text style={styles.featuresBody}>
                 {alert.features || alert.description}
               </Text>
+              {alert.distinctiveMarkPhotoUri ? (
+                <View style={styles.markPhotoWrap}>
+                  <Image
+                    source={{ uri: alert.distinctiveMarkPhotoUri }}
+                    style={styles.markPhotoImg}
+                    contentFit="cover"
+                    transition={200}
+                  />
+                  <Text style={styles.markPhotoCaption}>
+                    📸 Foto de seña particular única (prueba de reconocimiento)
+                  </Text>
+                </View>
+              ) : null}
             </View>
 
             {/* 5. GEOLOCALIZACIÓN Y DISTANCIA TÁCTICA (Solo si está en alerta activa) */}
@@ -608,5 +649,46 @@ const styles = StyleSheet.create({
     color: '#0B192C',
     fontSize: 13,
     fontWeight: '800',
+  },
+  galleryStrip: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 2,
+  },
+  galleryStripThumbWrap: {
+    width: 64,
+    height: 64,
+    borderRadius: 14,
+    overflow: 'hidden',
+    borderWidth: 2,
+    borderColor: 'transparent',
+    backgroundColor: '#E2E8F0',
+  },
+  galleryStripThumbActive: {
+    borderColor: '#FF6500',
+  },
+  galleryStripThumbImg: {
+    width: '100%',
+    height: '100%',
+  },
+  markPhotoWrap: {
+    marginTop: 12,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#FFD7BE',
+  },
+  markPhotoImg: {
+    width: '100%',
+    height: 160,
+  },
+  markPhotoCaption: {
+    color: '#9A3412',
+    fontSize: 11,
+    fontWeight: '700',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: '#FFF7ED',
   },
 });

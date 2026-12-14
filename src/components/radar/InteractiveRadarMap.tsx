@@ -274,7 +274,7 @@ export function InteractiveRadarMap({
         .replace(/'/g, '&#39;');
     }
 
-    function updateAlerts(alertsList) {
+    function updateAlerts(alertsList, selectedId) {
       // Limpiar anteriores
       Object.keys(alertMarkers).forEach(function(id) {
         map.removeLayer(alertMarkers[id]);
@@ -372,30 +372,32 @@ export function InteractiveRadarMap({
           om.on('touchstart', sendSelectMessage);
         }
 
-        // Círculo principal dinámico en rojo (también en el último punto visto/reubicado)
-        var circleColor = '#ef4444';
-        var outerCircle = L.circle([alert.latitude, alert.longitude], {
-          radius: alert.radiusMeters || 1000,
-          color: circleColor,
-          weight: 2,
-          opacity: 0.85,
-          fillColor: circleColor,
-          fillOpacity: 0.16,
-          interactive: false
-        }).addTo(map);
+        // Círculo rojo de rango SOLO para la alerta que el usuario está mirando/seleccionada (evita círculos montados)
+        if (selectedId && alert.id === selectedId) {
+          var circleColor = '#ef4444';
+          var outerCircle = L.circle([alert.latitude, alert.longitude], {
+            radius: alert.radiusMeters || 1000,
+            color: circleColor,
+            weight: 2,
+            opacity: 0.85,
+            fillColor: circleColor,
+            fillOpacity: 0.16,
+            interactive: false
+          }).addTo(map);
 
-        // Núcleo térmico
-        var innerCircle = L.circle([alert.latitude, alert.longitude], {
-          radius: Math.min(250, (alert.radiusMeters || 1000) * 0.25),
-          color: '#f87171',
-          weight: 1.5,
-          opacity: 0.9,
-          fillColor: circleColor,
-          fillOpacity: 0.35,
-          interactive: false
-        }).addTo(map);
+          // Núcleo térmico
+          var innerCircle = L.circle([alert.latitude, alert.longitude], {
+            radius: Math.min(250, (alert.radiusMeters || 1000) * 0.25),
+            color: '#f87171',
+            weight: 1.5,
+            opacity: 0.9,
+            fillColor: circleColor,
+            fillOpacity: 0.35,
+            interactive: false
+          }).addTo(map);
 
-        alertCircles[alert.id] = { outer: outerCircle, inner: innerCircle };
+          alertCircles[alert.id] = { outer: outerCircle, inner: innerCircle };
+        }
       });
 
       updateVectorLines();
@@ -473,21 +475,25 @@ export function InteractiveRadarMap({
     }
   }, [userLocation]);
 
-  // Actualizar alertas y pines GPS SinoTrack en tiempo real sin recargar el WebView (serialización segura URI-encoded)
+  // Actualizar alertas, pines GPS y círculo rojo únicamente de la alerta seleccionada
   useEffect(() => {
     if (webViewRef.current) {
       const encoded = encodeURIComponent(JSON.stringify(activeAlerts));
+      const encodedSelectedId = selectedAlert?.id ? encodeURIComponent(selectedAlert.id) : '';
       const jsCode = `
         try {
           if (typeof window.updateAlerts === 'function') {
-            window.updateAlerts(JSON.parse(decodeURIComponent('${encoded}')));
+            window.updateAlerts(
+              JSON.parse(decodeURIComponent('${encoded}')),
+              '${encodedSelectedId}' ? decodeURIComponent('${encodedSelectedId}') : null
+            );
           }
         } catch (e) {}
         true;
       `;
       webViewRef.current.injectJavaScript(jsCode);
     }
-  }, [activeAlerts]);
+  }, [activeAlerts, selectedAlert?.id]);
 
   // Centrar mapa si cambian las coordenadas solicitadas (ejecución directa en V8 para Android)
   useEffect(() => {
@@ -554,10 +560,14 @@ export function InteractiveRadarMap({
           }
           if (activeAlerts.length > 0) {
             const encoded = encodeURIComponent(JSON.stringify(activeAlerts));
+            const encodedSelectedId = selectedAlert?.id ? encodeURIComponent(selectedAlert.id) : '';
             webViewRef.current.injectJavaScript(`
               try {
                 if (typeof window.updateAlerts === 'function') {
-                  window.updateAlerts(JSON.parse(decodeURIComponent('${encoded}')));
+                  window.updateAlerts(
+                    JSON.parse(decodeURIComponent('${encoded}')),
+                    '${encodedSelectedId}' ? decodeURIComponent('${encodedSelectedId}') : null
+                  );
                 }
               } catch (e) {}
               true;

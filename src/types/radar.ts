@@ -43,7 +43,9 @@ export interface AlertItem {
   brandOrBreed?: string;
   color?: string;
   features?: string;
+  distinctiveMarkPhotoUri?: string; // Foto de la seña particular única
   photoUri?: string;
+  galleryPhotos?: string[]; // Hasta 4 fotos de reconocimiento
   documentUri?: string;
   contactPhone?: string;
 
