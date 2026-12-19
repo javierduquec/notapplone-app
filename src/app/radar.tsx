@@ -502,39 +502,6 @@ export default function RadarScreen() {
           </View>
         </View>
 
-        {/* PILL SELECTOR DE ROL: CIUDADANO vs ADMINISTRADOR */}
-        <View style={styles.roleSwitcherRow}>
-          <InteractivePressable
-            style={styles.roleSwitcherWrapper}
-            onPress={() => AuthStore.showRoleGateway()}
-            activeScale={0.97}
-            activeTranslateY={1.5}
-            feedbackMode="spring">
-            <BlurView intensity={65} tint="light" style={styles.roleSwitcherGlass}>
-              <View style={styles.roleSwitcherEmojiCircle}>
-                <Text style={styles.roleSwitcherEmoji}>
-                  {authState.role === 'admin' ? '🛡️' : '👤'}
-                </Text>
-              </View>
-              <View style={styles.roleSwitcherTextCol}>
-                <Text
-                  style={[
-                    styles.roleSwitcherLabel,
-                    authState.role === 'admin' && styles.roleSwitcherLabelAdmin,
-                  ]}>
-                  {authState.role === 'admin' ? 'MODO ADMINISTRADOR' : 'MODO CIUDADANO'}
-                </Text>
-                <Text style={styles.roleSwitcherSub} numberOfLines={1}>
-                  {authState.user.name} • Toca para cambiar de rol
-                </Text>
-              </View>
-              <View style={styles.roleSwitchBadge}>
-                <Text style={styles.roleSwitchBadgeText}>Cambiar 🔄</Text>
-              </View>
-            </BlurView>
-          </InteractivePressable>
-        </View>
-
         {/* BANNER TÁCTICO DE AVISTAMIENTOS EN VIVO: SÓLO APARECE AL DUEÑO DEL BIEN O ADMINISTRADOR */}
         {myPendingSightings.length > 0 && (
           <InteractivePressable
@@ -1148,7 +1115,13 @@ export default function RadarScreen() {
         currentRole={authState.role}
         onOpenDiagnostics={() => setIsDiagnosticVisible(true)}
         onCenterUser={handleCenterUser}
-        onChangeRole={() => AuthStore.showRoleGateway()}
+        onChangeRole={() => {
+          if (authState.role === 'admin') {
+            router.push('/(admin)/dashboard' as any);
+          } else {
+            router.push('/completar-perfil' as any);
+          }
+        }}
       />
 
       {/* MODAL DE CALIFICACIÓN DE AYUDAS CIUDADANAS AL CERRAR ALERTA */}

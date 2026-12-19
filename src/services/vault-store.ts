@@ -73,6 +73,8 @@ function syncAssetToSupabase(asset: RegisteredAsset) {
           photo_uri: asset.photoUri,
           gallery_photos: Array.isArray(asset.galleryPhotos) ? asset.galleryPhotos.slice(0, 4) : [],
           document_uri: asset.documentUri || null,
+          serial_number: asset.serialNumber || null,
+          national_id_number: asset.nationalIdNumber || null,
           status: asset.status,
           created_at: asset.createdAt,
           has_gps_device: !!asset.hasGpsDevice,
@@ -121,6 +123,8 @@ function mapDbRowToAsset(row: Record<string, any>): RegisteredAsset {
     photoUri: row.photo_uri || '',
     galleryPhotos: Array.isArray(row.gallery_photos) ? row.gallery_photos.filter(Boolean) : undefined,
     documentUri: row.document_uri || undefined,
+    serialNumber: row.serial_number || undefined,
+    nationalIdNumber: row.national_id_number || undefined,
     status: (row.status as VerificationStatus) || 'verified',
     createdAt: row.created_at || 'Registrado',
     hasGpsDevice: !!row.has_gps_device,
@@ -341,6 +345,55 @@ export const VaultStore = {
     notifyVault();
     if (updated) syncAssetToSupabase(updated);
     return updated;
+  },
+
+  // 🔒 Verifica si un vehículo (placa), bicicleta (serial) o documento ya está registrado en otra cuenta
+  async isAssetAlreadyRegistered(params: {
+    type: RegisteredAsset['type'];
+    identifier: string;
+    serialNumber?: string;
+    nationalIdNumber?: string;
+    excludeAssetId?: string;
+  }): Promise<boolean> {
+    const norm = (val?: string) => (val || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    const normId = norm(params.identifier);
+    const normSerial = norm(params.serialNumber);
+    const normDni = norm(params.nationalIdNumber);
+
+    // 1. Verificación rápida en memoria local
+    const existsLocally = assets.some((a) => {
+      if (params.excludeAssetId && a.id === params.excludeAssetId) return false;
+      if (['vehicle', 'truck'].includes(params.type) && ['vehicle', 'truck'].includes(a.type) && normId.length >= 4) {
+        return norm(a.identifier) === normId;
+      }
+      if (params.type === 'bicycle' && a.type === 'bicycle' && normSerial.length >= 4) {
+        return norm(a.serialNumber) === normSerial;
+      }
+      if (params.type === 'person' && a.type === 'person' && normDni.length >= 5) {
+        return norm(a.nationalIdNumber) === normDni;
+      }
+      return false;
+    });
+    if (existsLocally) return true;
+
+    // 2. Verificación global en Supabase a través de todas las cuentas
+    try {
+      const { data: rpcResult, error: rpcError } = await supabase.rpc('check_asset_already_registered', {
+        p_type: params.type,
+        p_identifier: params.identifier,
+        p_serial_number: params.serialNumber || null,
+        p_national_id: params.nationalIdNumber || null,
+        p_exclude_asset_id: params.excludeAssetId || null,
+      });
+
+      if (!rpcError && typeof rpcResult === 'boolean') {
+        return rpcResult;
+      }
+    } catch (err) {
+      console.warn('[VaultStore.isAssetAlreadyRegistered]:', err);
+    }
+
+    return false;
   },
 
   // 🔒 Verifica si un IMEI GPS ya está registrado en otro objeto o cuenta (local + Supabase)

@@ -27,6 +27,100 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
 });
 
+// Control de alertas de batería baja (< 20%): evita spam (máx. 1 cada 4 horas por IMEI)
+const LOW_BATTERY_THRESHOLD = 20;
+const LOW_BATTERY_COOLDOWN_MS = 4 * 60 * 60 * 1000;
+const lowBatteryNotifiedByImei = new Map();
+
+/**
+ * Extrae el porcentaje de batería (0-100) si la trama SinoTrack H02 lo incluye.
+ * Soporta formatos extendidos: campo numérico 0-100 en índice 13/17 o etiqueta BAT:XX.
+ */
+function extractH02BatteryPercent(parts) {
+  if (!Array.isArray(parts) || parts.length < 13) return null;
+
+  // 1. Buscar etiqueta explícita tipo BAT:18 o B:18
+  for (let i = 12; i < parts.length; i++) {
+    const token = (parts[i] || '').trim();
+    const match = token.match(/^(?:BAT|B)[:=](\d{1,3})$/i);
+    if (match) {
+      const val = parseInt(match[1], 10);
+      if (!isNaN(val) && val >= 0 && val <= 100) return val;
+    }
+  }
+
+  // 2. Campo numérico de batería al final de tramas V1/V6 extendidas (ej. después de vehicle_status o LBS)
+  const candidateIndices = parts.length === 14 ? [13] : parts.length >= 18 ? [17] : [];
+  for (const idx of candidateIndices) {
+    const raw = (parts[idx] || '').trim();
+    if (/^\d{1,3}$/.test(raw)) {
+      const val = parseInt(raw, 10);
+      if (val >= 0 && val <= 100) return val;
+    }
+  }
+
+  return null;
+}
+
+async function dispatchLowBatteryPush(gpsImei, batteryPercent) {
+  if (typeof batteryPercent !== 'number') return;
+
+  // Si ya se recargó por encima de 25%, limpiar el estado para futuras alertas
+  if (batteryPercent >= 25) {
+    lowBatteryNotifiedByImei.delete(gpsImei);
+    return;
+  }
+
+  if (batteryPercent >= LOW_BATTERY_THRESHOLD) return;
+
+  const lastSentAt = lowBatteryNotifiedByImei.get(gpsImei) || 0;
+  const nowMs = Date.now();
+  if (nowMs - lastSentAt < LOW_BATTERY_COOLDOWN_MS) return;
+
+  try {
+    const { data: assetRow } = await supabase
+      .from('notapplone_vault_assets')
+      .select('id, identifier, owner_id')
+      .eq('gps_imei', gpsImei)
+      .limit(1)
+      .single();
+
+    if (!assetRow || !assetRow.owner_id) return;
+
+    const { data: ownerTokens } = await supabase
+      .from('notapplone_push_tokens')
+      .select('expo_push_token')
+      .eq('user_id', assetRow.owner_id);
+
+    if (!Array.isArray(ownerTokens) || ownerTokens.length === 0) return;
+
+    const messages = ownerTokens
+      .filter((t) => t.expo_push_token && t.expo_push_token.startsWith('ExponentPushToken['))
+      .map((t) => ({
+        to: t.expo_push_token,
+        sound: 'default',
+        priority: 'high',
+        channelId: 'emergency_alerts',
+        title: `🔋 Batería baja en tu GPS (${batteryPercent}%)`,
+        body: `Al rastreador de "${assetRow.identifier || 'tu pertenencia'}" le queda menos del 20% de batería. Recárgalo pronto.`,
+        data: {
+          assetId: assetRow.id,
+          gpsImei,
+          batteryPercent,
+          type: 'low_battery',
+        },
+      }));
+
+    if (messages.length > 0) {
+      lowBatteryNotifiedByImei.set(gpsImei, nowMs);
+      await sendExpoPushBatch(messages);
+      console.log(`[BATERÍA BAJA PUSH] Notificado dueño de IMEI ${gpsImei} (${batteryPercent}%)`);
+    }
+  } catch (err) {
+    console.warn('[BATERÍA BAJA PUSH ERROR]:', err.message);
+  }
+}
+
 // Control de intervalo dinámico por IMEI: 60s en alerta activa, 600s en modo reposo
 const ALERT_REPORT_INTERVAL_SEC = 60;
 const IDLE_REPORT_INTERVAL_SEC = 600;
@@ -149,23 +243,29 @@ const server = net.createServer((socket) => {
           const speedKnots = parseFloat(parts[9] || '0');
           const speedKmh = isNaN(speedKnots) ? 0 : Number((speedKnots * 1.852).toFixed(1));
           const course = parseFloat(parts[10] || '0');
+          const batteryPercent = extractH02BatteryPercent(parts);
 
           if (lat !== null && lng !== null && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
             const nowIso = new Date().toISOString();
             console.log(
-              `[GPS VÁLIDO] IMEI: ${gpsImei} | Coords: (${lat}, ${lng}) | Vel: ${speedKmh} km/h | Rumbo: ${course}°`
+              `[GPS VÁLIDO] IMEI: ${gpsImei} | Coords: (${lat}, ${lng}) | Vel: ${speedKmh} km/h | Rumbo: ${course}°${batteryPercent !== null ? ` | Bat: ${batteryPercent}%` : ''}`
             );
+
+            const alertUpdatePayload = {
+              latitude: lat,
+              longitude: lng,
+              gps_velocidad: speedKmh,
+              gps_conectado: true,
+              gps_ultimo_reporte: nowIso,
+            };
+            if (batteryPercent !== null) {
+              alertUpdatePayload.gps_bateria = batteryPercent;
+            }
 
             // 1. Actualizar alerta activa asociada a este GPS (si existe una emergencia vigente)
             const { data: updatedAlerts, error: errAlert } = await supabase
               .from('notapplone_alerts')
-              .update({
-                latitude: lat,
-                longitude: lng,
-                gps_velocidad: speedKmh,
-                gps_conectado: true,
-                gps_ultimo_reporte: nowIso,
-              })
+              .update(alertUpdatePayload)
               .eq('gps_imei', gpsImei)
               .eq('status', 'activa')
               .select('id');
@@ -181,20 +281,30 @@ const server = net.createServer((socket) => {
             // Ajustar frecuencia del rastreador automáticamente: 60s en alerta, 600s en reposo
             syncDeviceUploadInterval(socket, gpsImei, hasActiveAlert);
 
+            const vaultUpdatePayload = {
+              gps_lat: lat,
+              gps_lng: lng,
+              gps_velocidad: speedKmh,
+              gps_conectado: true,
+              gps_ultimo_reporte: nowIso,
+            };
+            if (batteryPercent !== null) {
+              vaultUpdatePayload.gps_bateria = batteryPercent;
+            }
+
             // 2. Actualizar la pertenencia en la Bóveda del usuario
             const { error: errVault } = await supabase
               .from('notapplone_vault_assets')
-              .update({
-                gps_lat: lat,
-                gps_lng: lng,
-                gps_velocidad: speedKmh,
-                gps_conectado: true,
-                gps_ultimo_reporte: nowIso,
-              })
+              .update(vaultUpdatePayload)
               .eq('gps_imei', gpsImei);
 
             if (errVault) {
               console.warn(`[SUPABASE VAULT] Info IMEI ${gpsImei}:`, errVault.message);
+            }
+
+            // 3. Notificar por Push al propietario si la batería del GPS baja del 20%
+            if (batteryPercent !== null) {
+              dispatchLowBatteryPush(gpsImei, batteryPercent);
             }
           }
         } else {

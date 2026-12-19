@@ -32,9 +32,29 @@ export default function AdminDashboardScreen() {
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [selectedUserProfile, setSelectedUserProfile] = useState<UserProfile | null>(null);
 
-  const isAdmin = authState.role === 'admin';
+  const isAdmin = authState.role === 'admin' && authState.user?.role === 'admin';
   const pendingAssets = assets.filter((a) => a.status === 'pending');
   const allUsers = AuthStore.getAllUsers();
+
+  // Guardia estricta: ningún ciudadano puede ver el panel administrador
+  if (!isAdmin) {
+    return (
+      <SafeAreaView style={{ flex: 1, backgroundColor: '#F8FAFC', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+        <Text style={{ fontSize: 36, marginBottom: 12 }}>🔒</Text>
+        <Text style={{ fontSize: 18, fontWeight: '900', color: '#0B192C', textAlign: 'center' }}>
+          Acceso Restringido
+        </Text>
+        <Text style={{ fontSize: 13, color: '#64748B', textAlign: 'center', marginTop: 8, marginBottom: 20 }}>
+          Esta pantalla es exclusiva para administradores autorizados de NOTAPPLONE.
+        </Text>
+        <TouchableOpacity
+          style={{ backgroundColor: '#0B192C', paddingHorizontal: 22, paddingVertical: 12, borderRadius: 999 }}
+          onPress={() => router.replace('/dashboard')}>
+          <Text style={{ color: '#FFFFFF', fontWeight: '800', fontSize: 13 }}>Volver al Inicio</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    );
+  }
 
   const handleApprove = (asset: RegisteredAsset) => {
     Alert.alert(

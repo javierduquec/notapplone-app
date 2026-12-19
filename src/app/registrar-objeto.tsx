@@ -221,6 +221,21 @@ export default function RegistrarObjetoScreen() {
       const currentUser = AuthStore.getCurrentUser();
       const ownerId = currentUser.id || 'usr-current';
 
+      // 🔒 Validar que el vehículo (placa), bicicleta (serial) o documento no esté ya registrado por otra persona
+      const assetAlreadyRegistered = await VaultStore.isAssetAlreadyRegistered({
+        type: selectedType,
+        identifier: identifier.trim(),
+        serialNumber: selectedType === 'bicycle' ? serialNumber.trim() : undefined,
+        nationalIdNumber: selectedType === 'person' ? nationalIdNumber.trim() : undefined,
+      });
+      if (assetAlreadyRegistered) {
+        Alert.alert(
+          '⚠️ Esto ya está registrado',
+          `Este ${selectedType === 'vehicle' || selectedType === 'truck' ? 'vehículo (placa)' : selectedType === 'bicycle' ? 'número de serial' : 'registro'} ya se encuentra inscrito en NOTAPPLONE.\n\nNo se puede registrar por otra persona hasta que el titular actual lo elimine de su Bóveda.`
+        );
+        return;
+      }
+
       // 🔒 Validar que el IMEI del GPS no esté registrado ya en otra cuenta u objeto
       if (hasGpsDevice && gpsImei.trim()) {
         const normalizedImei = gpsImei.trim();

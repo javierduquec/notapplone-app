@@ -40,183 +40,25 @@ export interface UserProfile {
   habeasDataAcceptedAt?: string;
 }
 
-export const COMMUNITY_USERS: UserProfile[] = [
-  {
-    id: 'usr-101',
-    name: 'Carlos Mendoza',
-    email: 'carlos@comunidad.org',
-    role: 'citizen',
-    avatar: '👤',
-    badge: 'Dueño de Mazda 3 & Max (Afectado)',
-    phone: '+57 310 555 1234',
-    joinedDate: '10 Oct 2026',
-    location: 'Sector Central / Parque Simón Bolívar',
-    profileCompleted: true,
-    documentType: 'CC',
-    documentNumber: '1018273645',
-    identityVerified: true,
-    rating: 5.0,
-    ratingCount: 12,
-    communityHelpsCount: 8,
-    badges: ['Vecino Verificado', 'Dueño Responsable', 'Centinela'],
-    reviews: [
-      {
-        id: 'rev-1',
-        fromUserId: 'usr-102',
-        fromUserName: 'Valeria Gómez',
-        alertTitle: 'Bicicleta Scott Aspect',
-        stars: 5,
-        feedbackTag: '⚡ Aviso oportuno',
-        date: '14 Oct 2026',
-      },
-      {
-        id: 'rev-2',
-        fromUserId: 'usr-103',
-        fromUserName: 'Esteban Rocha',
-        alertTitle: 'Mochila extraviada en ciclorruta',
-        stars: 5,
-        feedbackTag: '🤝 Solidaridad vecinal',
-        date: '18 Oct 2026',
-      },
-    ],
-  },
-  {
-    id: 'usr-102',
-    name: 'Valeria Gómez',
-    email: 'valeria@gmail.com',
-    role: 'citizen',
-    avatar: '👩',
-    badge: 'Vecina Solidaria (Testigo Estrella)',
-    phone: '+57 312 888 4433',
-    joinedDate: '12 Oct 2026',
-    location: 'Sector Norte / Av. Principal',
-    rating: 4.9,
-    ratingCount: 28,
-    communityHelpsCount: 22,
-    badges: ['Testigo de Confianza', 'Top Contribuidora', 'Ojo de Águila'],
-    reviews: [
-      {
-        id: 'rev-3',
-        fromUserId: 'usr-101',
-        fromUserName: 'Carlos Mendoza',
-        alertTitle: 'Mazda 3 Grand Touring',
-        stars: 5,
-        feedbackTag: '📸 Foto nítida y decisiva',
-        date: '21 Oct 2026',
-      },
-      {
-        id: 'rev-4',
-        fromUserId: 'usr-106',
-        fromUserName: 'Diana Ramírez',
-        alertTitle: 'Abuelo Alberto Ramírez',
-        stars: 5,
-        feedbackTag: '🎯 Ubicación exacta',
-        date: '19 Oct 2026',
-      },
-    ],
-  },
-  {
-    id: 'usr-103',
-    name: 'Esteban Rocha',
-    email: 'esteban@yahoo.com',
-    role: 'citizen',
-    avatar: '🚴',
-    badge: 'Ciclista Urbano & Patrulla Móvil',
-    phone: '+57 315 222 9988',
-    joinedDate: '13 Oct 2026',
-    location: 'Ciclorruta Calle 80',
-    rating: 4.8,
-    ratingCount: 16,
-    communityHelpsCount: 14,
-    badges: ['Patrulla Rápida', 'Movilidad Segura'],
-    reviews: [
-      {
-        id: 'rev-5',
-        fromUserId: 'usr-104',
-        fromUserName: 'Lucía Santos',
-        alertTitle: 'Monopatín Xiaomi',
-        stars: 5,
-        feedbackTag: '⚡ Aviso oportuno',
-        date: '16 Oct 2026',
-      },
-    ],
-  },
-  {
-    id: 'usr-104',
-    name: 'Lucía Santos',
-    email: 'lucia@gmail.com',
-    role: 'citizen',
-    avatar: '🛴',
-    badge: 'Movilidad Eléctrica Vecinal',
-    phone: '+57 318 444 7766',
-    joinedDate: '15 Oct 2026',
-    location: 'Zona Rosa',
-    rating: 4.7,
-    ratingCount: 10,
-    communityHelpsCount: 7,
-    badges: ['Vecina Solidaria', 'Conectada'],
-  },
-  {
-    id: 'usr-105',
-    name: 'Mauricio Delgado',
-    email: 'mauricio@central.com',
-    role: 'citizen',
-    avatar: '🏪',
-    badge: 'Comerciante Afiliado Seguro',
-    phone: '+57 310 555 4321',
-    joinedDate: '18 Oct 2026',
-    location: 'Carrera 15 # 85-30',
-    rating: 4.9,
-    ratingCount: 14,
-    communityHelpsCount: 9,
-    badges: ['Punto Seguro', 'Cámaras Afiliadas'],
-  },
-  {
-    id: 'usr-106',
-    name: 'Diana Ramírez',
-    email: 'diana@familia.org',
-    role: 'citizen',
-    avatar: '👵',
-    badge: 'Red Familiar Protegida',
-    phone: '+57 320 777 3322',
-    joinedDate: '19 Oct 2026',
-    location: 'Barrio El Poblado',
-    rating: 5.0,
-    ratingCount: 6,
-    communityHelpsCount: 4,
-    badges: ['Familia Protegida'],
-  },
-  {
-    id: 'usr-107',
-    name: 'Transportes TransAndina',
-    email: 'operaciones@transandina.com',
-    role: 'citizen',
-    avatar: '🚛',
-    badge: 'Transporte de Carga Pesada',
-    phone: '+57 300 111 5566',
-    joinedDate: '20 Oct 2026',
-    location: 'Terminal de Carga Occidental',
-    rating: 4.6,
-    ratingCount: 8,
-    communityHelpsCount: 5,
-    badges: ['Flota Conectada'],
-  },
-  {
-    id: 'admin-001',
-    name: 'Central de Monitoreo & Control',
-    email: 'admin@app.com',
-    role: 'admin',
-    avatar: '🛡️',
-    badge: 'Administrador Central',
-    phone: 'Línea de Mando 123',
-    joinedDate: '01 Oct 2026',
-    location: 'Centro de Operaciones de Seguridad',
-    rating: 5.0,
-    ratingCount: 50,
-    communityHelpsCount: 120,
-    badges: ['Autoridad Oficial', 'Soporte 24/7', 'Control Maestro'],
-  },
-];
+// Producción limpia: sin usuarios de prueba pre-cargados
+export const COMMUNITY_USERS: UserProfile[] = [];
+
+const GUEST_FALLBACK_USER: UserProfile = {
+  id: 'guest',
+  name: 'Ciudadano NOTAPPLONE',
+  email: '',
+  role: 'citizen',
+  avatar: '👤',
+  badge: 'Sin sesión iniciada',
+  joinedDate: 'Hoy',
+  location: 'Sector Protegido',
+  rating: 5.0,
+  ratingCount: 0,
+  communityHelpsCount: 0,
+  badges: ['Vecino Verificado'],
+  profileCompleted: false,
+  identityVerified: false,
+};
 
 export interface AuthState {
   role: UserRole;
@@ -229,28 +71,32 @@ type Listener = () => void;
 const listeners: Set<Listener> = new Set();
 
 let currentRole: UserRole = 'citizen';
-let currentUserId: string = 'usr-101';
-let isLoggedIn: boolean = true; // Por defecto logueado para experiencia instantánea
+let currentUserId: string = '';
+let isLoggedIn: boolean = false;
 let isGatewayVisible: boolean = false;
 
-// Clon mutable en memoria de los perfiles para reflejar calificaciones en tiempo real
-let mutableUsers: UserProfile[] = JSON.parse(JSON.stringify(COMMUNITY_USERS));
+// Perfiles reales cargados desde sesión / AsyncStorage / Supabase
+let mutableUsers: UserProfile[] = [];
 
 let cachedSnapshot: AuthState = {
   role: currentRole,
-  user: mutableUsers[0],
+  user: GUEST_FALLBACK_USER,
   isLoggedIn,
   isGatewayVisible,
 };
 
 function updateSnapshot() {
   const user =
-    currentRole === 'admin'
-      ? mutableUsers.find((u) => u.role === 'admin') || mutableUsers[mutableUsers.length - 1]
-      : mutableUsers.find((u) => u.id === currentUserId) || mutableUsers[0];
+    mutableUsers.find((u) => u.id === currentUserId) ||
+    mutableUsers[0] ||
+    GUEST_FALLBACK_USER;
+
+  // El rol administrador solo se permite si el usuario tiene role === 'admin' verificado en Supabase
+  const safeRole: UserRole = user.role === 'admin' ? currentRole : 'citizen';
+  currentRole = safeRole;
 
   cachedSnapshot = {
-    role: currentRole,
+    role: safeRole,
     user,
     isLoggedIn,
     isGatewayVisible,
@@ -288,9 +134,12 @@ function mergeProfileFromSupabase(userId: string, dbProfile: Record<string, any>
   const idx = mutableUsers.findIndex((u) => u.id === userId);
   if (idx === -1 || !dbProfile) return;
 
+  const isAdminAccount = dbProfile.is_admin === true;
+
   mutableUsers[idx] = {
     ...mutableUsers[idx],
     name: dbProfile.full_name || mutableUsers[idx].name,
+    role: isAdminAccount ? 'admin' : 'citizen',
     documentType: (dbProfile.document_type as DocumentType) || mutableUsers[idx].documentType,
     documentNumber: dbProfile.document_number || mutableUsers[idx].documentNumber,
     phone: dbProfile.phone_number || mutableUsers[idx].phone,
@@ -305,6 +154,7 @@ function mergeProfileFromSupabase(userId: string, dbProfile: Record<string, any>
     habeasDataAcceptedAt:
       dbProfile.habeas_data_accepted_at || mutableUsers[idx].habeasDataAcceptedAt,
   };
+  currentRole = isAdminAccount ? 'admin' : 'citizen';
   notify();
 }
 
@@ -670,6 +520,36 @@ export const AuthStore = {
 
     notify();
     return mutableUsers[userIndex];
+  },
+
+  // 🔒 Verifica globalmente si una cédula / identificación ya está registrada en otra cuenta
+  async isDocumentNumberRegistered(
+    documentNumber: string,
+    excludeUserId?: string
+  ): Promise<boolean> {
+    const norm = (val?: string) => (val || '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
+    const normDoc = norm(documentNumber);
+    if (normDoc.length < 5) return false;
+
+    const existsLocally = mutableUsers.some(
+      (u) => u.id !== excludeUserId && norm(u.documentNumber) === normDoc
+    );
+    if (existsLocally) return true;
+
+    try {
+      const { data: rpcResult, error: rpcError } = await supabase.rpc('check_document_number_in_use', {
+        p_document_number: documentNumber.trim(),
+        p_exclude_user_id: excludeUserId || null,
+      });
+
+      if (!rpcError && typeof rpcResult === 'boolean') {
+        return rpcResult;
+      }
+    } catch (err) {
+      console.warn('[AuthStore.isDocumentNumberRegistered]:', err);
+    }
+
+    return false;
   },
 
   subscribe(listener: Listener): () => void {

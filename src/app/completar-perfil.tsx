@@ -48,7 +48,7 @@ export default function CompletarPerfilScreen() {
     return val.replace(/[^0-9A-Za-z]/g, '').slice(0, 15);
   };
 
-  const handleSaveProfile = () => {
+  const handleSaveProfile = async () => {
     const trimmedName = fullName.trim();
     const trimmedDoc = documentNumber.trim();
     const trimmedPhone = phoneNumber.trim();
@@ -85,6 +85,21 @@ export default function CompletarPerfilScreen() {
     setIsSubmitting(true);
 
     try {
+      // 🔒 Verificar que el número de identificación no esté ya registrado en otra cuenta
+      if (!isDocumentLocked) {
+        const docAlreadyUsed = await AuthStore.isDocumentNumberRegistered(
+          trimmedDoc,
+          currentUser.id
+        );
+        if (docAlreadyUsed) {
+          Alert.alert(
+            '⚠️ Identificación ya registrada',
+            `El número de identificación "${trimmedDoc}" ya se encuentra registrado en otra cuenta de NOTAPPLONE.\n\nCada usuario y su documento de identidad solo pueden registrarse una vez.`
+          );
+          return;
+        }
+      }
+
       const fullFormattedPhone = `+57 ${trimmedPhone}`;
 
       AuthStore.completeProfile({

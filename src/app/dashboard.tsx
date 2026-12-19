@@ -192,13 +192,16 @@ export default function UserDashboardScreen() {
 
           {/* Botones de acción rápida en cabecera */}
           <View style={styles.topActionsRow}>
-            <InteractivePressable
-              style={styles.headerBtn}
-              onPress={() => router.push('/welcome' as any)}
-              activeScale={0.92}
-              accessibilityLabel="Cambiar de vecino">
-              <Ionicons name="swap-horizontal" size={17} color="#0B192C" />
-            </InteractivePressable>
+            {/* Acceso discreto a Central Admin: 100% invisible para ciudadanos, solo visible si is_admin = true en Supabase */}
+            {authState.role === 'admin' && (
+              <InteractivePressable
+                style={styles.headerBtn}
+                onPress={() => router.push('/(admin)/dashboard' as any)}
+                activeScale={0.92}
+                accessibilityLabel="Abrir Central de Administración">
+                <Ionicons name="shield-checkmark" size={17} color="#FF6500" />
+              </InteractivePressable>
+            )}
 
             <InteractivePressable
               style={styles.headerBtnLogout}

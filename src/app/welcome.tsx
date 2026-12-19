@@ -1,4 +1,4 @@
-import React, { useState, useSyncExternalStore } from 'react';
+import React from 'react';
 import {
   View,
   Text,
@@ -11,25 +11,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
-import { AuthStore, COMMUNITY_USERS, UserProfile } from '@/services/auth-store';
+import { AuthStore } from '@/services/auth-store';
 import { InteractivePressable, PulseBeacon } from '@/components/ui/InteractivePressable';
 import { signInWithSocial, SocialProvider } from '@/services/social-auth-service';
 
 export default function WelcomeGatewayScreen() {
   const router = useRouter();
-  const authState = useSyncExternalStore(AuthStore.subscribe, AuthStore.getSnapshot);
-
-  const [selectedUserId, setSelectedUserId] = useState<string>(authState.user.id);
-  const [showAllUsers, setShowAllUsers] = useState(false);
-
-  const citizenUsers = COMMUNITY_USERS.filter((u) => u.role === 'citizen');
-  const activeUser =
-    COMMUNITY_USERS.find((u) => u.id === selectedUserId) || citizenUsers[0];
-
-  const handleLogin = (userToLogin: UserProfile) => {
-    AuthStore.login(userToLogin.id);
-    router.replace('/dashboard');
-  };
 
   const handleSocialLogin = async (provider: SocialProvider) => {
     try {
@@ -66,11 +53,6 @@ export default function WelcomeGatewayScreen() {
 
   const handleGoToRegister = () => {
     router.push('/(auth)/registro');
-  };
-
-  const handleEnterAsAdmin = () => {
-    AuthStore.switchRole('admin', 'admin-001');
-    router.replace('/(admin)/dashboard');
   };
 
   return (
@@ -113,69 +95,12 @@ export default function WelcomeGatewayScreen() {
 
         {/* Sección Principal de Acceso (Entrar o Registrarse) - Soft Bento Card */}
         <View style={styles.primaryActionsCard}>
-          <Text style={styles.cardHeaderTitle}>BIENVENIDO AL SISTEMA</Text>
+          <Text style={styles.cardHeaderTitle}>BIENVENIDO A NOTAPPLONE</Text>
           <Text style={styles.cardHeaderSub}>
-            Inicia sesión con tu perfil verificado o únete a la red vecinal.
+            Inicia sesión con tu cuenta real o crea una nueva cuenta para proteger tus pertenencias.
           </Text>
 
-          {/* Tarjeta del Usuario Seleccionado para Entrar */}
-          <View style={styles.selectedUserCard}>
-            <View style={styles.userAvatarCircle}>
-              <Text style={styles.userAvatarEmoji}>{activeUser.avatar}</Text>
-            </View>
-            <View style={styles.userInfoCol}>
-              <View style={styles.userNameBadgeRow}>
-                <Text style={styles.userNameText}>{activeUser.name}</Text>
-                <View style={styles.ratingPill}>
-                  <Ionicons name="star" size={11} color="#FF6500" />
-                  <Text style={styles.ratingPillVal}>
-                    {activeUser.rating.toFixed(1)}
-                  </Text>
-                </View>
-              </View>
-              <Text style={styles.userLocationText}>
-                {activeUser.badge} • {activeUser.location}
-              </Text>
-              <Text style={styles.userHelpsText}>
-                🤝 {activeUser.communityHelpsCount} ayudas comunitarias aportadas
-              </Text>
-            </View>
-          </View>
-
-          {/* Botón 1: Entrar (Iniciar Sesión) - Full Pill Deep Navy */}
-          <InteractivePressable
-            style={styles.btnLoginPrimary}
-            onPress={() => handleLogin(activeUser)}
-            activeScale={0.96}
-            activeTranslateY={2}
-            feedbackMode="spring">
-            <Ionicons name="log-in-outline" size={20} color="#FFFFFF" />
-            <Text style={styles.btnLoginPrimaryText}>
-              Entrar como {activeUser.name.split(' ')[0]} ➔
-            </Text>
-          </InteractivePressable>
-
-          {/* Botón 2: Registrarse (Crear Cuenta) - Full Pill Warm Amber */}
-          <InteractivePressable
-            style={styles.btnRegisterSecondary}
-            onPress={handleGoToRegister}
-            activeScale={0.96}
-            activeTranslateY={1.5}
-            feedbackMode="spring">
-            <Ionicons name="person-add-outline" size={18} color="#FF6500" />
-            <Text style={styles.btnRegisterSecondaryText}>
-              Crear Nueva Cuenta (Registro)
-            </Text>
-          </InteractivePressable>
-
-          {/* Separador Elegante Soft Bento */}
-          <View style={styles.socialDividerRow}>
-            <View style={styles.socialDividerLine} />
-            <Text style={styles.socialDividerText}>O INGRESA AL INSTANTE CON</Text>
-            <View style={styles.socialDividerLine} />
-          </View>
-
-          {/* Botones Profesionales de Google y Apple (Apple HIG & Google Identity) */}
+          {/* Botones Profesionales de Google y Apple */}
           <View style={styles.socialButtonsCol}>
             {/* Botón Continuar con Google */}
             <InteractivePressable
@@ -205,90 +130,27 @@ export default function WelcomeGatewayScreen() {
               <Text style={styles.btnSocialAppleText}>Continuar con Apple</Text>
             </InteractivePressable>
           </View>
-        </View>
 
-        {/* Selector de perfiles de demostración para Expo Go - Soft Bento Grid */}
-        <View style={styles.demoSectionCard}>
-          <View style={styles.demoHeaderRow}>
-            <View style={{ flex: 1, paddingRight: 8 }}>
-              <Text style={styles.demoSectionTitle}>
-                CAMBIAR VECINO / PERFIL DEMO
-              </Text>
-              <Text style={styles.demoSectionSub}>
-                Prueba interactuando entre el dueño y los testigos:
-              </Text>
-            </View>
-            <InteractivePressable
-              onPress={() => setShowAllUsers(!showAllUsers)}
-              style={styles.togglePill}
-              activeScale={0.92}>
-              <Text style={styles.togglePillText}>
-                {showAllUsers ? 'Ver Menos' : 'Ver Todos'}
-              </Text>
-            </InteractivePressable>
+          {/* Separador Elegante Soft Bento */}
+          <View style={styles.socialDividerRow}>
+            <View style={styles.socialDividerLine} />
+            <Text style={styles.socialDividerText}>O REGÍSTRATE CON TU CORREO</Text>
+            <View style={styles.socialDividerLine} />
           </View>
 
-          <View style={styles.usersGrid}>
-            {(showAllUsers ? citizenUsers : citizenUsers.slice(0, 3)).map((u) => {
-              const isSelected = u.id === activeUser.id;
-              return (
-                <InteractivePressable
-                  key={u.id}
-                  style={[
-                    styles.userChoiceCard,
-                    isSelected && styles.userChoiceCardSelected,
-                  ]}
-                  onPress={() => {
-                    setSelectedUserId(u.id);
-                    handleLogin(u);
-                  }}
-                  activeScale={0.97}
-                  activeTranslateY={1}>
-                  <View style={styles.choiceAvatarBox}>
-                    <Text style={styles.choiceAvatarEmoji}>{u.avatar}</Text>
-                  </View>
-                  <View style={styles.choiceInfoCol}>
-                    <Text style={styles.choiceName} numberOfLines={1}>
-                      {u.name}
-                    </Text>
-                    <View style={styles.choiceStarRow}>
-                      <Ionicons name="star" size={11} color="#FF6500" />
-                      <Text style={styles.choiceStarVal}>
-                        {u.rating.toFixed(1)}
-                      </Text>
-                      <Text style={styles.choiceBadgeTag} numberOfLines={1}>
-                        • {u.badge}
-                      </Text>
-                    </View>
-                  </View>
-                  <Ionicons
-                    name="chevron-forward"
-                    size={18}
-                    color={isSelected ? '#FF6500' : '#94A3B8'}
-                  />
-                </InteractivePressable>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Acceso a Modo Administrador - Soft Bento Amber Banner */}
-        <InteractivePressable
-          style={styles.adminAccessBar}
-          onPress={handleEnterAsAdmin}
-          activeScale={0.97}
-          activeTranslateY={1}>
-          <View style={styles.adminIconBox}>
-            <Ionicons name="shield-checkmark" size={18} color="#B45309" />
-          </View>
-          <View style={styles.adminTextCol}>
-            <Text style={styles.adminBarTitle}>Central de Monitoreo & Control</Text>
-            <Text style={styles.adminBarSub}>
-              Panel moderador de validación de documentos y gestión
+          {/* Botón Crear Cuenta */}
+          <InteractivePressable
+            style={styles.btnRegisterSecondary}
+            onPress={handleGoToRegister}
+            activeScale={0.96}
+            activeTranslateY={1.5}
+            feedbackMode="spring">
+            <Ionicons name="person-add-outline" size={18} color="#FF6500" />
+            <Text style={styles.btnRegisterSecondaryText}>
+              Crear Nueva Cuenta (Registro)
             </Text>
-          </View>
-          <Ionicons name="arrow-forward" size={16} color="#B45309" />
-        </InteractivePressable>
+          </InteractivePressable>
+        </View>
 
         {/* Pie con nota de privacidad */}
         <View style={styles.footerNote}>

@@ -117,14 +117,14 @@ export function HamburgerMenuModal({
                 </View>
               </View>
 
-              {/* Botón para cambiar de Rol / Usuario */}
+              {/* Acceso rápido al perfil del titular */}
               <InteractivePressable
                 style={styles.switchRoleButton}
-                onPress={() => handleAction(onChangeRole)}
+                onPress={() => handleNavigate('/completar-perfil')}
                 activeScale={0.96}
                 activeTranslateY={1.5}
                 feedbackMode="spring">
-                <Text style={styles.switchRoleButtonText}>🔄 Cambiar Rol o Vecino</Text>
+                <Text style={styles.switchRoleButtonText}>👤 Ver / Editar Mi Perfil</Text>
               </InteractivePressable>
             </View>
 
@@ -134,7 +134,7 @@ export function HamburgerMenuModal({
             {/* 1. PANTALLA DE INICIO */}
             <InteractivePressable
               style={styles.menuItem}
-              onPress={() => handleNavigate('/')}
+              onPress={() => handleNavigate('/dashboard')}
               activeScale={0.98}
               activeTranslateY={1}
               feedbackMode="spring">
@@ -143,7 +143,7 @@ export function HamburgerMenuModal({
               </View>
               <View style={styles.menuItemTextCol}>
                 <Text style={styles.menuItemTitle}>Pantalla de Inicio</Text>
-                <Text style={styles.menuItemSub}>Selector de roles y bienvenida</Text>
+                <Text style={styles.menuItemSub}>Panel principal y alertas vigentes</Text>
               </View>
               <Text style={styles.menuItemArrow}>➔</Text>
             </InteractivePressable>
@@ -165,24 +165,26 @@ export function HamburgerMenuModal({
               <Text style={styles.menuItemArrow}>➔</Text>
             </InteractivePressable>
 
-            {/* 3. PANEL ADMINISTRADOR */}
-            <InteractivePressable
-              style={[styles.menuItem, isAdmin && styles.menuItemHighlighted]}
-              onPress={() => handleNavigate('/(admin)/dashboard')}
-              activeScale={0.98}
-              activeTranslateY={1}
-              feedbackMode="spring">
-              <View style={[styles.menuItemIconCircle, styles.iconAdmin]}>
-                <Text style={styles.menuItemIconText}>🛡️</Text>
-              </View>
-              <View style={styles.menuItemTextCol}>
-                <Text style={[styles.menuItemTitle, isAdmin && styles.menuItemTitleAdmin]}>
-                  Panel Administrador
-                </Text>
-                <Text style={styles.menuItemSub}>Validar documentos, moderar y cancelar alertas</Text>
-              </View>
-              <Text style={styles.menuItemArrow}>➔</Text>
-            </InteractivePressable>
+            {/* 3. PANEL ADMINISTRADOR (100% invisible para ciudadanos, solo visible si is_admin = true) */}
+            {isAdmin && (
+              <InteractivePressable
+                style={[styles.menuItem, styles.menuItemHighlighted]}
+                onPress={() => handleNavigate('/(admin)/dashboard')}
+                activeScale={0.98}
+                activeTranslateY={1}
+                feedbackMode="spring">
+                <View style={[styles.menuItemIconCircle, styles.iconAdmin]}>
+                  <Text style={styles.menuItemIconText}>🛡️</Text>
+                </View>
+                <View style={styles.menuItemTextCol}>
+                  <Text style={[styles.menuItemTitle, styles.menuItemTitleAdmin]}>
+                    Panel Administrador
+                  </Text>
+                  <Text style={styles.menuItemSub}>Validar documentos, moderar y cancelar alertas</Text>
+                </View>
+                <Text style={styles.menuItemArrow}>➔</Text>
+              </InteractivePressable>
+            )}
 
             {/* 4. MI CUENTA / REGISTRO */}
             <InteractivePressable
