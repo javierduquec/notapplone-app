@@ -25,6 +25,8 @@ export function RoleGatewayModal({
 
   const citizenUsers = COMMUNITY_USERS.filter((u) => u.role === 'citizen');
 
+  if (!visible || citizenUsers.length === 0) return null;
+
   const handleSelectCitizen = (user: UserProfile) => {
     onSelectRole('citizen', user.id);
     onClose();

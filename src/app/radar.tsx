@@ -18,7 +18,6 @@ import { GoogleMapsDiagnosticModal } from '@/components/radar/GoogleMapsDiagnost
 import { InteractiveRadarMap } from '@/components/radar/InteractiveRadarMap';
 import { AssetDetailModal } from '@/components/radar/AssetDetailModal';
 import { OwnerSightingValidationModal } from '@/components/radar/OwnerSightingValidationModal';
-import { RoleGatewayModal } from '@/components/auth/RoleGatewayModal';
 import { HamburgerMenuModal } from '@/components/navigation/HamburgerMenuModal';
 import { RateHelpersModal } from '@/components/radar/RateHelpersModal';
 import { RadarStore, EXPANSION_PROFILES } from '@/services/radar-store';
@@ -1098,13 +1097,6 @@ export default function RadarScreen() {
           setSelectedAlert(relocatedAlert);
           centerMapOnCoords(relocatedAlert.latitude, relocatedAlert.longitude);
         }}
-      />
-
-      {/* MODAL DE ENTRADA / SELECCIÓN DE ROL (CIUDADANO vs ADMINISTRADOR) */}
-      <RoleGatewayModal
-        visible={authState.isGatewayVisible}
-        onClose={AuthStore.closeRoleGateway}
-        onSelectRole={(role, userId) => AuthStore.switchRole(role, userId)}
       />
 
       {/* MENÚ HAMBURGUESA DESPLEGABLE */}

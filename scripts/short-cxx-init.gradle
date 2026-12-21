@@ -1,0 +1,8 @@
+allprojects {
+    afterEvaluate { project ->
+        if (project.hasProperty('android') && project.android.hasProperty('externalNativeBuild')) {
+            project.android.externalNativeBuild.cmake.version = "4.4.5"
+            project.android.externalNativeBuild.cmake.buildStagingDirectory = file("D:/c/${project.name}")
+        }
+    }
+}
