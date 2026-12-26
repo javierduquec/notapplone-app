@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   Platform,
   Alert,
+  Modal,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -24,6 +25,7 @@ import { RadarStore, EXPANSION_PROFILES } from '@/services/radar-store';
 import { VaultStore } from '@/services/vault-store';
 import { AuthStore } from '@/services/auth-store';
 import { NotificationService } from '@/services/notification-service';
+import { ModerationStore } from '@/services/moderation-store';
 import { AlertItem, SightingItem, UserLocation } from '@/types/radar';
 import { InteractivePressable, PulseBeacon } from '@/components/ui/InteractivePressable';
 import { Ionicons } from '@expo/vector-icons';
@@ -68,10 +70,20 @@ export default function RadarScreen() {
   const [isRelocatingAlert, setIsRelocatingAlert] = useState(false);
   const [isEmittingAtPicked, setIsEmittingAtPicked] = useState(false);
 
-  // Lista reactiva de alertas y avistamientos sincronizados en tiempo real
-  const activeAlerts = useSyncExternalStore(RadarStore.subscribe, RadarStore.getAlerts);
+  // Lista reactiva de alertas y avistamientos sincronizados en tiempo real (filtrando usuarios bloqueados)
+  const rawActiveAlerts = useSyncExternalStore(RadarStore.subscribe, RadarStore.getAlerts);
+  const blockedUserIds = useSyncExternalStore(
+    ModerationStore.subscribe,
+    ModerationStore.getBlockedUserIds
+  );
+  const activeAlerts = useMemo(
+    () => rawActiveAlerts.filter((a) => !a.ownerId || !blockedUserIds.includes(a.ownerId)),
+    [rawActiveAlerts, blockedUserIds]
+  );
   const pendingSightings = useSyncExternalStore(RadarStore.subscribe, RadarStore.getPendingSightings);
   const authState = useSyncExternalStore(AuthStore.subscribe, AuthStore.getSnapshot);
+  const [showLocationDisclosure, setShowLocationDisclosure] = useState(false);
+  const locationSubscriptionRef = useRef<Location.LocationSubscription | null>(null);
 
   // Deriva reactivamente la alerta seleccionada sin provocar re-renders en cascada
   const [selectedAlertId, setSelectedAlertId] = useState<string | null>(
@@ -202,65 +214,89 @@ export default function RadarScreen() {
     return () => clearTimeout(timer);
   }, [params.pickLocation, params.assetId, userLocation]);
 
-  // Inicializar geolocalización y permisos
-  useEffect(() => {
-    let locationSubscription: Location.LocationSubscription | null = null;
+  // Inicia el seguimiento GPS una vez que el permiso fue otorgado
+  const startLocationTracking = useCallback(async () => {
+    try {
+      setIsLoadingLocation(true);
+      setHasPermission(true);
 
-    async function initRadar() {
-      try {
-        setIsLoadingLocation(true);
-        const { status } = await Location.requestForegroundPermissionsAsync();
+      const currentPos = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+      });
 
-        if (status !== 'granted') {
-          setHasPermission(false);
-          setIsLoadingLocation(false);
-          return;
+      const initialCoords: UserLocation = {
+        latitude: currentPos.coords.latitude,
+        longitude: currentPos.coords.longitude,
+        accuracy: currentPos.coords.accuracy,
+      };
+
+      setUserLocation(initialCoords);
+      centerMapOnCoords(initialCoords.latitude, initialCoords.longitude);
+
+      if (locationSubscriptionRef.current) {
+        locationSubscriptionRef.current.remove();
+      }
+      locationSubscriptionRef.current = await Location.watchPositionAsync(
+        {
+          accuracy: Location.Accuracy.High,
+          distanceInterval: 10,
+        },
+        (newPos) => {
+          setUserLocation({
+            latitude: newPos.coords.latitude,
+            longitude: newPos.coords.longitude,
+            accuracy: newPos.coords.accuracy,
+          });
         }
+      );
+    } catch (error) {
+      console.warn('Error al obtener ubicación:', error);
+    } finally {
+      setIsLoadingLocation(false);
+    }
+  }, []);
 
-        setHasPermission(true);
+  const handleAcceptLocationDisclosure = async () => {
+    setShowLocationDisclosure(false);
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        setHasPermission(false);
+        setIsLoadingLocation(false);
+        return;
+      }
+      await startLocationTracking();
+    } catch {
+      setHasPermission(false);
+      setIsLoadingLocation(false);
+    }
+  };
 
-        const currentPos = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Balanced,
-        });
-
-        const initialCoords: UserLocation = {
-          latitude: currentPos.coords.latitude,
-          longitude: currentPos.coords.longitude,
-          accuracy: currentPos.coords.accuracy,
-        };
-
-        setUserLocation(initialCoords);
-
-        // Centrar mapa suavemente en la ubicación del usuario
-        centerMapOnCoords(initialCoords.latitude, initialCoords.longitude);
-
-        // Escuchar cambios de ubicación en tiempo real
-        locationSubscription = await Location.watchPositionAsync(
-          {
-            accuracy: Location.Accuracy.High,
-            distanceInterval: 10,
-          },
-          (newPos) => {
-            setUserLocation({
-              latitude: newPos.coords.latitude,
-              longitude: newPos.coords.longitude,
-              accuracy: newPos.coords.accuracy,
-            });
-          }
-        );
-      } catch (error) {
-        console.warn('Error al obtener ubicación:', error);
-      } finally {
+  // Inicializar geolocalización respetando Divulgación Destacada (Google Play Location Policy)
+  useEffect(() => {
+    async function checkAndInitRadar() {
+      try {
+        const existing = await Location.getForegroundPermissionsAsync();
+        if (existing.status === 'granted') {
+          await startLocationTracking();
+        } else {
+          setIsLoadingLocation(false);
+          setShowLocationDisclosure(true);
+        }
+      } catch {
         setIsLoadingLocation(false);
       }
     }
 
-    initRadar();
+    checkAndInitRadar();
 
     return () => {
-      locationSubscription?.remove();
+      if (locationSubscriptionRef.current) {
+        locationSubscriptionRef.current.remove();
+        locationSubscriptionRef.current = null;
+      }
     };
-  }, []);
+  }, [startLocationTracking]);
 
   const handleCenterUser = () => {
     if (userLocation) {
@@ -1115,6 +1151,60 @@ export default function RadarScreen() {
           }
         }}
       />
+
+      {/* MODAL DE DIVULGACIÓN DESTACADA DE UBICACIÓN (GOOGLE PLAY LOCATION POLICY) */}
+      <Modal
+        visible={showLocationDisclosure}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          setShowLocationDisclosure(false);
+          setHasPermission(false);
+        }}>
+        <View style={styles.disclosureBackdrop}>
+          <View style={styles.disclosureCard}>
+            <View style={styles.disclosureIconCircle}>
+              <Ionicons name="location" size={28} color="#FF6500" />
+            </View>
+            <Text style={styles.disclosureTitle}>Uso de tu Ubicación en NOTAPPLONE</Text>
+            <Text style={styles.disclosureBody}>
+              NOTAPPLONE recolecta datos de ubicación precisa para activar las funciones esenciales de seguridad vecinal:
+            </Text>
+            <View style={styles.disclosureBullets}>
+              <Text style={styles.disclosureBullet}>
+                • Centrar el mapa en tu posición y mostrarte alertas activas cercanas.
+              </Text>
+              <Text style={styles.disclosureBullet}>
+                • Enviarte notificaciones de emergencia cuando se pierda una mascota o vehículo a menos de 1 km de tu sector.
+              </Text>
+              <Text style={styles.disclosureBullet}>
+                • Adjuntar coordenadas reales a las fotos en vivo de avistamientos que decidas reportar.
+              </Text>
+            </View>
+            <Text style={styles.disclosurePrivacyNote}>
+              Tu ubicación nunca se vende a terceros ni se muestra públicamente a otros usuarios.
+            </Text>
+            <View style={styles.disclosureActions}>
+              <InteractivePressable
+                style={styles.disclosureBtnSecondary}
+                onPress={() => {
+                  setShowLocationDisclosure(false);
+                  setHasPermission(false);
+                }}
+                activeScale={0.96}>
+                <Text style={styles.disclosureBtnSecondaryText}>Ahora no</Text>
+              </InteractivePressable>
+              <InteractivePressable
+                style={styles.disclosureBtnPrimary}
+                onPress={handleAcceptLocationDisclosure}
+                activeScale={0.96}
+                feedbackMode="spring">
+                <Text style={styles.disclosureBtnPrimaryText}>Continuar y Activar GPS</Text>
+              </InteractivePressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* MODAL DE CALIFICACIÓN DE AYUDAS CIUDADANAS AL CERRAR ALERTA */}
       <RateHelpersModal
@@ -2236,5 +2326,97 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '800',
     color: '#FFFFFF',
+  },
+  disclosureBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(11, 25, 44, 0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
+  disclosureCard: {
+    width: '100%',
+    maxWidth: 400,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 28,
+    padding: 22,
+    gap: 12,
+    shadowColor: '#0B192C',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.16,
+    shadowRadius: 24,
+    elevation: 10,
+  },
+  disclosureIconCircle: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: '#FFF0E6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+  },
+  disclosureTitle: {
+    color: '#0B192C',
+    fontSize: 18,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  disclosureBody: {
+    color: '#475569',
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'center',
+  },
+  disclosureBullets: {
+    backgroundColor: '#F8FAFC',
+    borderRadius: 18,
+    padding: 14,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  disclosureBullet: {
+    color: '#0B192C',
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontWeight: '600',
+  },
+  disclosurePrivacyNote: {
+    color: '#64748B',
+    fontSize: 11.5,
+    textAlign: 'center',
+    lineHeight: 16,
+  },
+  disclosureActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  disclosureBtnSecondary: {
+    flex: 1,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 999,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  disclosureBtnSecondaryText: {
+    color: '#64748B',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  disclosureBtnPrimary: {
+    flex: 2,
+    backgroundColor: '#0B192C',
+    borderRadius: 999,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  disclosureBtnPrimaryText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '900',
   },
 });

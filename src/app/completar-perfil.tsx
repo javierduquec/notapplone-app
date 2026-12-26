@@ -10,11 +10,13 @@ import {
   KeyboardAvoidingView,
   Platform,
   Switch,
+  Linking,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { AuthStore, DocumentType } from '@/services/auth-store';
+import { LEGAL_URLS } from '@/constants/legal';
 
 export default function CompletarPerfilScreen() {
   const router = useRouter();
@@ -36,6 +38,54 @@ export default function CompletarPerfilScreen() {
     !!currentUser.habeasDataAcceptedAt || false
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+
+  const handleDeleteAccount = () => {
+    Alert.alert(
+      '⚠️ Eliminar mi cuenta y datos',
+      'Esta acción eliminará permanentemente tu cuenta de NOTAPPLONE, tu perfil, tu bóveda de pertenencias, tus fotografías, alertas activas y tokens de notificación.\n\nEsta operación es irreversible.',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Continuar',
+          style: 'destructive',
+          onPress: () => {
+            Alert.alert(
+              'Confirmación Final',
+              '¿Estás completamente seguro de eliminar definitivamente tu cuenta y todos tus datos?',
+              [
+                { text: 'No, conservar cuenta', style: 'cancel' },
+                {
+                  text: 'Sí, eliminar todo',
+                  style: 'destructive',
+                  onPress: async () => {
+                    setIsDeletingAccount(true);
+                    try {
+                      const res = await AuthStore.deleteMyAccount();
+                      if (res.success) {
+                        Alert.alert(
+                          'Cuenta Eliminada',
+                          'Tu cuenta y todos tus datos han sido eliminados permanentemente de NOTAPPLONE.',
+                          [{ text: 'Aceptar', onPress: () => router.replace('/welcome') }]
+                        );
+                      } else {
+                        Alert.alert(
+                          'No se pudo eliminar',
+                          res.error || 'Intenta iniciar sesión nuevamente antes de eliminar tu cuenta.'
+                        );
+                      }
+                    } finally {
+                      setIsDeletingAccount(false);
+                    }
+                  },
+                },
+              ]
+            );
+          },
+        },
+      ]
+    );
+  };
 
   // Si la cédula ya fue registrada previamente, se bloquea por seguridad
   const isDocumentLocked = !!(currentUser.documentNumber && currentUser.profileCompleted);
@@ -293,7 +343,12 @@ export default function CompletarPerfilScreen() {
                   <Text style={styles.habeasDataTitle}>Tratamiento de Datos Personales (Ley 1581)</Text>
                   <Text style={styles.habeasDataText}>
                     Autorizo a NOTAPPLONE a tratar mis datos sensibles de identificación y contacto
-                    con fines exclusivos de custodia ciudadana y recuperación de bienes extraviados.
+                    con fines exclusivos de custodia ciudadana y recuperación de bienes extraviados.{' '}
+                    <Text
+                      style={{ color: '#FF6500', fontWeight: '800', textDecorationLine: 'underline' }}
+                      onPress={() => Linking.openURL(LEGAL_URLS.privacyPolicy)}>
+                      Leer Política de Privacidad ➔
+                    </Text>
                   </Text>
                 </View>
                 <Switch
@@ -310,7 +365,7 @@ export default function CompletarPerfilScreen() {
           <TouchableOpacity
             style={[styles.btnSubmit, isSubmitting && styles.btnSubmitDisabled]}
             onPress={handleSaveProfile}
-            disabled={isSubmitting}
+            disabled={isSubmitting || isDeletingAccount}
             activeOpacity={0.85}
           >
             <Ionicons name="shield-checkmark" size={20} color="#FFFFFF" />
@@ -320,6 +375,25 @@ export default function CompletarPerfilScreen() {
                 : 'Guardar Perfil Oficial'}
             </Text>
           </TouchableOpacity>
+
+          {/* ZONA DE ELIMINACIÓN PERMANENTE DE CUENTA (Apple 5.1.1(v) & Google Play) */}
+          <View style={styles.dangerZoneCard}>
+            <Text style={styles.dangerZoneTitle}>Privacidad y Control de Cuenta</Text>
+            <Text style={styles.dangerZoneSub}>
+              Puedes solicitar la eliminación definitiva de tu cuenta, tu bóveda de bienes y todos los datos asociados en cualquier momento.
+            </Text>
+            <TouchableOpacity
+              style={styles.btnDeleteAccount}
+              onPress={handleDeleteAccount}
+              disabled={isDeletingAccount}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="trash-outline" size={16} color="#DC2626" />
+              <Text style={styles.btnDeleteAccountText}>
+                {isDeletingAccount ? 'Eliminando cuenta...' : 'Eliminar mi cuenta y datos'}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -591,5 +665,42 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: '900',
     letterSpacing: 0.4,
+  },
+  dangerZoneCard: {
+    marginTop: 22,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    padding: 18,
+    gap: 8,
+  },
+  dangerZoneTitle: {
+    color: '#991B1B',
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  dangerZoneSub: {
+    color: '#64748B',
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  btnDeleteAccount: {
+    marginTop: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 999,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  btnDeleteAccountText: {
+    color: '#DC2626',
+    fontSize: 13,
+    fontWeight: '800',
   },
 });

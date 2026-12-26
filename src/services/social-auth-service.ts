@@ -1,5 +1,7 @@
+import { Platform } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import * as Linking from 'expo-linking';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { supabase } from '@/lib/supabase';
 import { AuthStore, UserProfile } from '@/services/auth-store';
 
@@ -27,6 +29,70 @@ export async function signInWithSocial(
   const providerLabel = provider === 'google' ? 'Google' : 'Apple';
 
   try {
+    // 0. Sign in with Apple NATIVO en iOS (Apple App Store Guideline 4.8)
+    if (provider === 'apple' && Platform.OS === 'ios') {
+      const isAvailable = await AppleAuthentication.isAvailableAsync();
+      if (!isAvailable) {
+        return {
+          success: false,
+          error: 'Sign in with Apple no está disponible en este dispositivo.',
+        };
+      }
+
+      try {
+        const credential = await AppleAuthentication.signInAsync({
+          requestedScopes: [
+            AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+            AppleAuthentication.AppleAuthenticationScope.EMAIL,
+          ],
+        });
+
+        if (!credential.identityToken) {
+          return {
+            success: false,
+            error: 'Apple no devolvió un token de identidad válido.',
+          };
+        }
+
+        const { data: appleSession, error: appleError } = await supabase.auth.signInWithIdToken({
+          provider: 'apple',
+          token: credential.identityToken,
+        });
+
+        if (appleError || !appleSession?.user) {
+          return {
+            success: false,
+            error: appleError?.message || 'No se pudo validar tu cuenta de Apple.',
+          };
+        }
+
+        const fullName = [credential.fullName?.givenName, credential.fullName?.familyName]
+          .filter(Boolean)
+          .join(' ')
+          .trim();
+
+        const user = await AuthStore.loginWithSocial('apple', {
+          supabaseUserId: appleSession.user.id,
+          email: appleSession.user.email || credential.email || undefined,
+          name:
+            fullName ||
+            appleSession.user.user_metadata?.full_name ||
+            appleSession.user.email?.split('@')[0] ||
+            'Usuario Apple',
+        });
+
+        return { success: true, user };
+      } catch (appleErr: any) {
+        if (appleErr?.code === 'ERR_REQUEST_CANCELED') {
+          return { success: false, error: 'Inicio de sesión con Apple cancelado.' };
+        }
+        return {
+          success: false,
+          error: appleErr?.message || 'Error al iniciar sesión con Apple.',
+        };
+      }
+    }
+
     const redirectUrl = Linking.createURL('auth/callback');
 
     // 1. Solicita la URL de autorización OAuth al backend de Supabase

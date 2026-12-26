@@ -7,11 +7,14 @@ import {
   ScrollView,
   Platform,
   Share,
+  Alert,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { AlertItem } from '@/types/radar';
 import { InteractivePressable, PulseBeacon } from '@/components/ui/InteractivePressable';
+import { AuthStore } from '@/services/auth-store';
+import { ModerationStore } from '@/services/moderation-store';
 
 interface AssetDetailModalProps {
   visible: boolean;
@@ -36,6 +39,71 @@ export function AssetDetailModal({
   const [selectedGalleryIndex, setSelectedGalleryIndex] = useState(0);
 
   if (!alert) return null;
+
+  const currentUser = AuthStore.getCurrentUser();
+  const isOwnerOfAlert = !!alert.ownerId && alert.ownerId === currentUser?.id;
+
+  const handleReportOrBlock = () => {
+    Alert.alert(
+      '🚩 Seguridad y Moderación',
+      'Selecciona qué acción deseas tomar respecto a esta publicación:',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: '🚩 Reportar contenido falso/ofensivo',
+          onPress: async () => {
+            await ModerationStore.reportContent({
+              reporterId: currentUser?.id || 'anon',
+              reportedUserId: alert.ownerId,
+              targetType: 'alert',
+              targetId: alert.id,
+              reason: 'Contenido inapropiado, falso o abusivo',
+            });
+            Alert.alert(
+              'Reporte Enviado',
+              'Gracias por cuidar la comunidad. Nuestro equipo de moderación revisará esta publicación en menos de 24 horas.'
+            );
+          },
+        },
+        ...(alert.ownerId && !isOwnerOfAlert
+          ? [
+              {
+                text: '🚫 Bloquear a este usuario',
+                style: 'destructive' as const,
+                onPress: () => {
+                  Alert.alert(
+                    'Bloquear usuario',
+                    'Al bloquear a este usuario, dejarás de ver sus alertas y publicaciones inmediatamente.',
+                    [
+                      { text: 'Cancelar', style: 'cancel' },
+                      {
+                        text: 'Sí, Bloquear',
+                        style: 'destructive',
+                        onPress: async () => {
+                          await ModerationStore.blockUser(currentUser?.id || 'anon', alert.ownerId!);
+                          await ModerationStore.reportContent({
+                            reporterId: currentUser?.id || 'anon',
+                            reportedUserId: alert.ownerId,
+                            targetType: 'user',
+                            targetId: alert.ownerId!,
+                            reason: 'Usuario bloqueado por comportamiento abusivo',
+                          });
+                          onClose();
+                          Alert.alert(
+                            'Usuario Bloqueado',
+                            'Ya no verás contenido publicado por este usuario.'
+                          );
+                        },
+                      },
+                    ]
+                  );
+                },
+              },
+            ]
+          : []),
+      ]
+    );
+  };
 
   const handleShare = async () => {
     try {
@@ -313,6 +381,17 @@ export function AssetDetailModal({
                   <Text style={styles.btnSecondaryText}>📢 Compartir</Text>
                 </InteractivePressable>
               </View>
+
+              {!isOwnerOfAlert && (
+                <InteractivePressable
+                  style={styles.btnReportUgc}
+                  onPress={handleReportOrBlock}
+                  activeScale={0.96}>
+                  <Text style={styles.btnReportUgcText}>
+                    🚩 Reportar contenido o bloquear usuario
+                  </Text>
+                </InteractivePressable>
+              )}
             </View>
           </ScrollView>
         </View>
@@ -648,6 +727,21 @@ const styles = StyleSheet.create({
   btnSecondaryText: {
     color: '#0B192C',
     fontSize: 13,
+    fontWeight: '800',
+  },
+  btnReportUgc: {
+    marginTop: 4,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    alignItems: 'center',
+  },
+  btnReportUgcText: {
+    color: '#B91C1C',
+    fontSize: 12,
     fontWeight: '800',
   },
   galleryStrip: {

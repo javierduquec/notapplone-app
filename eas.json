@@ -21,6 +21,10 @@
     "production": {
       "android": {
         "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://ijcxdqnnjasrkpcidvop.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_apEK625uvNDkGYLCHzya5g_qL3Nz83l"
       }
     }
   },

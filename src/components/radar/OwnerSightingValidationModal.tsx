@@ -11,6 +11,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { AlertItem, SightingItem } from '@/types/radar';
 import { RadarStore } from '@/services/radar-store';
+import { AuthStore } from '@/services/auth-store';
+import { ModerationStore } from '@/services/moderation-store';
 import { InteractivePressable, PulseBeacon } from '@/components/ui/InteractivePressable';
 
 interface OwnerSightingValidationModalProps {
@@ -196,6 +198,47 @@ export function OwnerSightingValidationModal({
                 activeTranslateY={1.5}>
                 <Ionicons name="close-circle-outline" size={18} color="#f87171" />
                 <Text style={styles.rejectButtonText}>No es mi pertenencia (Descartar Alerta)</Text>
+              </InteractivePressable>
+
+              <InteractivePressable
+                style={[styles.rejectButton, { marginTop: 4 }]}
+                onPress={() => {
+                  Alert.alert(
+                    '🚩 Reportar Avistamiento Abusivo',
+                    '¿Deseas reportar esta fotografía como contenido inapropiado, spam o malintencionado y descartar el avistamiento?',
+                    [
+                      { text: 'Cancelar', style: 'cancel' },
+                      {
+                        text: '🚩 Reportar y Descartar',
+                        style: 'destructive',
+                        onPress: async () => {
+                          const currentUser = AuthStore.getCurrentUser();
+                          await ModerationStore.reportContent({
+                            reporterId: currentUser?.id || 'anon',
+                            targetType: 'sighting',
+                            targetId: sighting.id,
+                            reason: 'Avistamiento falso, ofensivo o spam',
+                            details: `Reportado por: ${sighting.reportedBy || 'Desconocido'}`,
+                          });
+                          RadarStore.rejectSighting(
+                            sighting.id,
+                            'Reportado como contenido abusivo por el propietario.'
+                          );
+                          onClose();
+                          Alert.alert(
+                            'Reporte Enviado',
+                            'El avistamiento fue descartado y enviado a moderación.'
+                          );
+                        },
+                      },
+                    ]
+                  );
+                }}
+                activeScale={0.96}>
+                <Ionicons name="flag-outline" size={16} color="#B91C1C" />
+                <Text style={[styles.rejectButtonText, { color: '#B91C1C' }]}>
+                  Reportar foto ofensiva o abuso
+                </Text>
               </InteractivePressable>
             </View>
           </ScrollView>

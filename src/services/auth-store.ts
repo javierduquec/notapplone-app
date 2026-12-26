@@ -552,6 +552,42 @@ export const AuthStore = {
     return false;
   },
 
+  // 🗑️ Eliminación definitiva de cuenta y datos (Apple Guideline 5.1.1(v) / Google Play Account Deletion)
+  async deleteMyAccount(): Promise<{ success: boolean; error?: string }> {
+    try {
+      const { error } = await supabase.rpc('delete_my_account');
+      if (error) {
+        return {
+          success: false,
+          error: error.message || 'No se pudo eliminar la cuenta en el servidor.',
+        };
+      }
+
+      // Limpiar estado local y cerrar sesión en Supabase
+      mutableUsers = mutableUsers.filter((u) => u.id !== currentUserId);
+      currentUserId = '';
+      currentRole = 'citizen';
+      isLoggedIn = false;
+      isGatewayVisible = false;
+      notify();
+
+      await AsyncStorage.multiRemove([
+        AUTH_STORAGE_KEY,
+        '@notapplone_vault_assets_v1',
+        '@notapplone_notified_alerts_v1',
+        '@notapplone_blocked_users_v1',
+      ]).catch(() => {});
+
+      await supabase.auth.signOut().catch(() => {});
+      return { success: true };
+    } catch (err: unknown) {
+      return {
+        success: false,
+        error: err instanceof Error ? err.message : 'Error inesperado al eliminar la cuenta.',
+      };
+    }
+  },
+
   subscribe(listener: Listener): () => void {
     listeners.add(listener);
     return () => listeners.delete(listener);

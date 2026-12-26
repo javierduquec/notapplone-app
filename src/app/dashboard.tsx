@@ -17,6 +17,7 @@ import { BlurView } from 'expo-blur';
 import { AuthStore } from '@/services/auth-store';
 import { VaultStore } from '@/services/vault-store';
 import { RadarStore } from '@/services/radar-store';
+import { ModerationStore } from '@/services/moderation-store';
 import { AlertItem, SightingItem } from '@/types/radar';
 import { RegisteredAsset } from '@/types/vault';
 import { InteractivePressable, PulseBeacon } from '@/components/ui/InteractivePressable';
@@ -33,7 +34,15 @@ export default function UserDashboardScreen() {
 
   // Suscripciones reactivas
   const authState = useSyncExternalStore(AuthStore.subscribe, AuthStore.getSnapshot);
-  const activeAlerts = useSyncExternalStore(RadarStore.subscribe, RadarStore.getAlerts);
+  const rawActiveAlerts = useSyncExternalStore(RadarStore.subscribe, RadarStore.getAlerts);
+  const blockedUserIds = useSyncExternalStore(
+    ModerationStore.subscribe,
+    ModerationStore.getBlockedUserIds
+  );
+  const activeAlerts = useMemo(
+    () => rawActiveAlerts.filter((a) => !a.ownerId || !blockedUserIds.includes(a.ownerId)),
+    [rawActiveAlerts, blockedUserIds]
+  );
   const allSightings = useSyncExternalStore(RadarStore.subscribe, RadarStore.getSightings);
   const pendingSightings = useSyncExternalStore(RadarStore.subscribe, RadarStore.getPendingSightings);
   const allAssets = useSyncExternalStore(VaultStore.subscribe, VaultStore.getAssets);

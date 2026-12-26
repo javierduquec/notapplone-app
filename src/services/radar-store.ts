@@ -469,6 +469,9 @@ async function syncWithServer() {
     await syncWithSupabase();
   }
 
+  // En producción (__DEV__ === false), nunca realizar tráfico HTTP local en texto plano
+  if (!__DEV__) return;
+
   if (isSyncing) return;
   isSyncing = true;
   try {
@@ -589,12 +592,14 @@ export const RadarStore = {
     knownAlertIds.add(created.id);
     notify();
 
-    // Propagar por HTTP al servidor local
-    fetch(`${getSyncServerUrl()}/api/alerts`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(created),
-    }).catch(() => {});
+    // Propagar por HTTP al servidor local (solo en desarrollo local)
+    if (__DEV__) {
+      fetch(`${getSyncServerUrl()}/api/alerts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(created),
+      }).catch(() => {});
+    }
 
     // Propagar a Supabase en la nube
     if (isSupabaseConfigured()) {
@@ -689,32 +694,34 @@ export const RadarStore = {
     );
     notify();
 
-    // Propagar al servidor local para que llegue al celular del dueño (Carlos Mendoza)
-    fetch(`${getSyncServerUrl()}/api/sightings`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        alertId,
-        photoUri: data.photoUri,
-        photoBase64: data.photoBase64,
-        latitude: data.latitude,
-        longitude: data.longitude,
-        reportedBy: data.reportedBy,
-        address: data.address,
-        distanceMeters: data.distanceMeters,
-      }),
-    })
-      .then(async (res) => {
-        if (res.ok) {
-          const payload = await res.json();
-          if (payload.sighting) {
-            // Reemplazar con el avistamiento persistido en el servidor (con foto HTTP real)
-            sightings = sightings.map((s) => (s.id === tempId ? payload.sighting : s));
-            notify();
-          }
-        }
+    // Propagar al servidor local (solo en desarrollo local)
+    if (__DEV__) {
+      fetch(`${getSyncServerUrl()}/api/sightings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          alertId,
+          photoUri: data.photoUri,
+          photoBase64: data.photoBase64,
+          latitude: data.latitude,
+          longitude: data.longitude,
+          reportedBy: data.reportedBy,
+          address: data.address,
+          distanceMeters: data.distanceMeters,
+        }),
       })
-      .catch(() => {});
+        .then(async (res) => {
+          if (res.ok) {
+            const payload = await res.json();
+            if (payload.sighting) {
+              // Reemplazar con el avistamiento persistido en el servidor (con foto HTTP real)
+              sightings = sightings.map((s) => (s.id === tempId ? payload.sighting : s));
+              notify();
+            }
+          }
+        })
+        .catch(() => {});
+    }
 
     // Propagar a Supabase en la nube
     if (isSupabaseConfigured()) {
@@ -782,19 +789,21 @@ export const RadarStore = {
 
     notify();
 
-    // Propagar la confirmación al servidor para que todos los dispositivos (incluida la tablet de Valeria) vean el radar reubicado
-    fetch(`${getSyncServerUrl()}/api/confirm-sighting`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        sightingId,
-        alertId: sighting.alertId,
-        relocatedLatitude: sighting.latitude,
-        relocatedLongitude: sighting.longitude,
-        relocatedAddress: sighting.address,
-        ownerFeedback,
-      }),
-    }).catch(() => {});
+    // Propagar la confirmación al servidor local (solo en desarrollo local)
+    if (__DEV__) {
+      fetch(`${getSyncServerUrl()}/api/confirm-sighting`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sightingId,
+          alertId: sighting.alertId,
+          relocatedLatitude: sighting.latitude,
+          relocatedLongitude: sighting.longitude,
+          relocatedAddress: sighting.address,
+          ownerFeedback,
+        }),
+      }).catch(() => {});
+    }
 
     // Propagar confirmación a Supabase
     if (isSupabaseConfigured()) {
@@ -850,11 +859,13 @@ export const RadarStore = {
 
     notify();
 
-    fetch(`${getSyncServerUrl()}/api/reject-sighting`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sightingId, reason }),
-    }).catch(() => {});
+    if (__DEV__) {
+      fetch(`${getSyncServerUrl()}/api/reject-sighting`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sightingId, reason }),
+      }).catch(() => {});
+    }
 
     if (isSupabaseConfigured()) {
       supabase
@@ -886,12 +897,14 @@ export const RadarStore = {
     // Remover sightings asociados
     sightings = sightings.filter((s) => s.alertId !== alertId);
 
-    // Notificar al servidor local
-    fetch(`${getSyncServerUrl()}/api/cancel-alert`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ alertId, reason }),
-    }).catch(() => {});
+    // Notificar al servidor local (solo en desarrollo local)
+    if (__DEV__) {
+      fetch(`${getSyncServerUrl()}/api/cancel-alert`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ alertId, reason }),
+      }).catch(() => {});
+    }
 
     // Actualizar en Supabase
     if (isSupabaseConfigured()) {

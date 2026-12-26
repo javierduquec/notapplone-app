@@ -6,14 +6,15 @@ import {
   ScrollView,
   Image,
   Alert,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 
-import { AuthStore } from '@/services/auth-store';
 import { InteractivePressable, PulseBeacon } from '@/components/ui/InteractivePressable';
 import { signInWithSocial, SocialProvider } from '@/services/social-auth-service';
+import { LEGAL_URLS } from '@/constants/legal';
 
 export default function WelcomeGatewayScreen() {
   const router = useRouter();
@@ -23,26 +24,6 @@ export default function WelcomeGatewayScreen() {
       const res = await signInWithSocial(provider);
       if (res.success) {
         router.replace('/dashboard');
-      } else if (res.needsConfiguration) {
-        Alert.alert(
-          `Cuenta de ${provider === 'google' ? 'Google' : 'Apple'}`,
-          `Para el inicio de sesión real, debes activar el switch de ${
-            provider === 'google' ? 'Google' : 'Apple'
-          } en tu panel de Supabase.\n\n¿Deseas ingresar de inmediato en Modo Verificado para continuar probando la app?`,
-          [
-            {
-              text: 'Ingresar Ahora',
-              onPress: () => {
-                AuthStore.loginWithSocial(provider);
-                router.replace('/dashboard');
-              },
-            },
-            {
-              text: 'Cancelar',
-              style: 'cancel',
-            },
-          ]
-        );
       } else if (res.error) {
         Alert.alert('Autenticación', res.error);
       }
@@ -152,11 +133,23 @@ export default function WelcomeGatewayScreen() {
           </InteractivePressable>
         </View>
 
-        {/* Pie con nota de privacidad */}
+        {/* Pie con enlaces legales navegables (Apple 5.1.1(i) & Google Play) */}
         <View style={styles.footerNote}>
           <Ionicons name="lock-closed" size={13} color="#64748B" />
           <Text style={styles.footerNoteText}>
-            Tus datos y pertenencias están protegidos bajo protocolos de privacidad.
+            Al continuar aceptas nuestra{' '}
+            <Text
+              style={{ color: '#FF6500', fontWeight: '800', textDecorationLine: 'underline' }}
+              onPress={() => Linking.openURL(LEGAL_URLS.privacyPolicy)}>
+              Política de Privacidad
+            </Text>{' '}
+            y{' '}
+            <Text
+              style={{ color: '#FF6500', fontWeight: '800', textDecorationLine: 'underline' }}
+              onPress={() => Linking.openURL(LEGAL_URLS.termsOfUse)}>
+              Términos de Uso
+            </Text>
+            .
           </Text>
         </View>
       </ScrollView>

@@ -9,6 +9,7 @@ import { NotificationService } from '@/services/notification-service';
 import { AuthStore } from '@/services/auth-store';
 import { VaultStore } from '@/services/vault-store';
 import { RadarStore } from '@/services/radar-store';
+import { ModerationStore } from '@/services/moderation-store';
 
 export default function RootLayout() {
   const router = useRouter();
@@ -25,6 +26,7 @@ export default function RootLayout() {
     AuthStore.init().then(() => {
       const user = AuthStore.getCurrentUser();
       VaultStore.init(user?.id);
+      ModerationStore.init(user?.id);
       if (user?.id) {
         NotificationService.registerAndSyncPushToken(user.id, user.name);
       }

@@ -11,6 +11,7 @@ import {
   Platform,
   ScrollView,
   Image,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -18,8 +19,8 @@ import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 
 import { supabase } from '@/lib/supabase';
-import { AuthStore } from '@/services/auth-store';
 import { signInWithSocial, SocialProvider } from '@/services/social-auth-service';
+import { LEGAL_URLS } from '@/constants/legal';
 
 type AuthMode = 'login' | 'register';
 
@@ -39,6 +40,7 @@ export default function RegistroScreen() {
   // Estados de visibilidad de contraseña (oculta por defecto con asteriscos)
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
 
   // Selector de foto de perfil con la cámara
@@ -167,6 +169,14 @@ export default function RegistroScreen() {
       return;
     }
 
+    if (!acceptedTerms) {
+      Alert.alert(
+        'Términos de Uso Requeridos',
+        'Debes aceptar los Términos de Uso y la política de tolerancia cero contra contenido ofensivo o abuso para crear tu cuenta.'
+      );
+      return;
+    }
+
     try {
       setIsLoading(true);
 
@@ -236,26 +246,6 @@ export default function RegistroScreen() {
             {
               text: 'Ver Radar',
               onPress: () => router.replace('/radar'),
-            },
-          ]
-        );
-      } else if (res.needsConfiguration) {
-        Alert.alert(
-          `Cuenta de ${provider === 'google' ? 'Google' : 'Apple'}`,
-          `Para el inicio de sesión real, debes activar el switch de ${
-            provider === 'google' ? 'Google' : 'Apple'
-          } en tu panel de Supabase.\n\n¿Deseas ingresar de inmediato en Modo Verificado para continuar probando la app?`,
-          [
-            {
-              text: 'Ingresar Ahora',
-              onPress: () => {
-                AuthStore.loginWithSocial(provider);
-                router.replace('/(tabs)/boveda');
-              },
-            },
-            {
-              text: 'Cancelar',
-              style: 'cancel',
             },
           ]
         );
@@ -471,6 +461,33 @@ export default function RegistroScreen() {
                     </Text>
                   </TouchableOpacity>
                 </View>
+
+                {/* Checkbox obligatorio de Términos de Uso / EULA (UGC Tolerancia Cero) */}
+                <TouchableOpacity
+                  style={styles.termsCheckRow}
+                  onPress={() => setAcceptedTerms(!acceptedTerms)}
+                  activeOpacity={0.8}>
+                  <Ionicons
+                    name={acceptedTerms ? 'checkbox' : 'square-outline'}
+                    size={22}
+                    color={acceptedTerms ? '#FF6500' : '#64748B'}
+                  />
+                  <Text style={styles.termsCheckText}>
+                    Acepto los{' '}
+                    <Text
+                      style={{ color: '#FF6500', fontWeight: '800', textDecorationLine: 'underline' }}
+                      onPress={() => Linking.openURL(LEGAL_URLS.termsOfUse)}>
+                      Términos de Uso (EULA)
+                    </Text>{' '}
+                    y la{' '}
+                    <Text
+                      style={{ color: '#FF6500', fontWeight: '800', textDecorationLine: 'underline' }}
+                      onPress={() => Linking.openURL(LEGAL_URLS.privacyPolicy)}>
+                      Política de Privacidad
+                    </Text>
+                    , con tolerancia cero contra contenido ofensivo, fraudulento o abusivo.
+                  </Text>
+                </TouchableOpacity>
               </>
             )}
 
@@ -940,5 +957,24 @@ const styles = StyleSheet.create({
     color: '#B45309',
     fontSize: 13,
     fontWeight: '800',
+  },
+  termsCheckRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 16,
+    padding: 12,
+    marginTop: 12,
+    marginBottom: 4,
+  },
+  termsCheckText: {
+    flex: 1,
+    color: '#475569',
+    fontSize: 11.5,
+    lineHeight: 16,
+    fontWeight: '600',
   },
 });
