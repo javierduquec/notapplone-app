@@ -9,6 +9,8 @@ import {
   Image,
   Alert,
   ActivityIndicator,
+  Modal,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -17,12 +19,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { VaultStore } from '@/services/vault-store';
 import { AuthStore } from '@/services/auth-store';
 import { uploadAssetPhotoToCloud } from '@/lib/storage';
+import { LEGAL_URLS } from '@/constants/legal';
 import {
   AssetCategory,
   MobilitySubtype,
   TruckSubtype,
   PetSex,
   PetSize,
+  PersonConsentBasis,
 } from '@/types/vault';
 import {
   LiveAssetCameraModal,
@@ -85,6 +89,10 @@ export default function RegistrarObjetoScreen() {
   const [personGender, setPersonGender] = useState<'male' | 'female' | 'other'>('male');
   const [nationalIdNumber, setNationalIdNumber] = useState('');
   const [medicalConditions, setMedicalConditions] = useState('');
+  const [showPersonConsentModal, setShowPersonConsentModal] = useState(false);
+  const [personConsentBasis, setPersonConsentBasis] = useState<PersonConsentBasis | null>(null);
+  const [personConsentAccepted, setPersonConsentAccepted] = useState(false);
+  const [personConsentAcceptedAt, setPersonConsentAcceptedAt] = useState<string | undefined>(undefined);
 
   // Campos específicos: Camiones
   const [truckSubtype, setTruckSubtype] = useState<TruckSubtype>('tractor');
@@ -304,6 +312,11 @@ export default function RegistrarObjetoScreen() {
         personGender: selectedType === 'person' ? personGender : undefined,
         nationalIdNumber: selectedType === 'person' ? nationalIdNumber.trim() : undefined,
         medicalConditions: selectedType === 'person' ? medicalConditions.trim() : undefined,
+        personConsentBasis: selectedType === 'person' ? personConsentBasis || undefined : undefined,
+        personConsentAcceptedAt:
+          selectedType === 'person'
+            ? personConsentAcceptedAt || new Date().toISOString()
+            : undefined,
 
         // Camiones
         truckSubtype: selectedType === 'truck' ? truckSubtype : undefined,
@@ -389,6 +402,27 @@ export default function RegistrarObjetoScreen() {
       Alert.alert(
         'Documento de Identificación Requerido',
         'Ingresa el DNI o Cédula para registro interno confidencial.'
+      );
+      return;
+    }
+
+    if (selectedType === 'person' && (!personConsentBasis || !personConsentAccepted)) {
+      setShowPersonConsentModal(true);
+      Alert.alert(
+        'Autorización Legal Obligatoria',
+        'Para registrar a una persona debes certificar primero su consentimiento explícito o tu representación legal (padre/madre/tutor).'
+      );
+      return;
+    }
+
+    if (selectedType === 'person' && !documentUri) {
+      Alert.alert(
+        'Soporte Documental Obligatorio',
+        'Para proteger la privacidad y evitar suplantaciones, debes fotografiar en vivo el documento de identidad o soporte de parentesco/representación legal (100% confidencial).',
+        [
+          { text: 'Fotografiar Ahora', onPress: handleOpenLiveDocumentScanner },
+          { text: 'Cancelar', style: 'cancel' },
+        ]
       );
       return;
     }
@@ -505,13 +539,18 @@ export default function RegistrarObjetoScreen() {
           {/* Persona / Pariente */}
           <TouchableOpacity
             style={[styles.categoryCard, selectedType === 'person' && styles.categoryCardSelected]}
-            onPress={() => setSelectedType('person')}
+            onPress={() => {
+              setSelectedType('person');
+              if (!personConsentAccepted || !personConsentBasis) {
+                setShowPersonConsentModal(true);
+              }
+            }}
             activeOpacity={0.8}>
             <Text style={styles.categoryEmoji}>👤</Text>
             <Text style={[styles.categoryTitle, selectedType === 'person' && styles.categoryTitleSelected]}>
               Persona
             </Text>
-            <Text style={styles.categorySub}>Familiar vulnerable</Text>
+            <Text style={styles.categorySub}>Familiar / con permiso</Text>
           </TouchableOpacity>
 
           {/* Camión */}
@@ -786,6 +825,40 @@ export default function RegistrarObjetoScreen() {
           {/* E. CAMPOS DE PERSONA / PARIENTE */}
           {selectedType === 'person' && (
             <>
+              {/* Tarjeta de estado de Consentimiento Explícito / Anti-Espionaje */}
+              <TouchableOpacity
+                style={[
+                  styles.personConsentBanner,
+                  personConsentAccepted && personConsentBasis
+                    ? styles.personConsentBannerOk
+                    : styles.personConsentBannerWarn,
+                ]}
+                onPress={() => setShowPersonConsentModal(true)}
+                activeOpacity={0.85}>
+                <Ionicons
+                  name={personConsentAccepted && personConsentBasis ? 'shield-checkmark' : 'warning'}
+                  size={20}
+                  color={personConsentAccepted && personConsentBasis ? '#16A34A' : '#D97706'}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.personConsentBannerTitle}>
+                    {personConsentAccepted && personConsentBasis
+                      ? '✅ Autorización Legal Certificada'
+                      : '⚠️ Consentimiento Explícito Obligatorio'}
+                  </Text>
+                  <Text style={styles.personConsentBannerSub}>
+                    {personConsentBasis === 'explicit_adult_consent'
+                      ? 'Base legal: Adulto con consentimiento explícito para ser buscado.'
+                      : personConsentBasis === 'parent_legal_guardian_minor'
+                      ? 'Base legal: Menor de edad registrado por padre, madre o tutor legal.'
+                      : personConsentBasis === 'legal_representative_vulnerable'
+                      ? 'Base legal: Adulto mayor o con condición médica registrado por su representante.'
+                      : 'Toca aquí para certificar autorización explícita (prohibido espiar a terceros).'}
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color="#64748B" />
+              </TouchableOpacity>
+
               <Text style={styles.fieldLabel}>NOMBRES Y APELLIDOS DEL PARIENTE</Text>
               <TextInput
                 style={styles.textInput}
@@ -1301,6 +1374,13 @@ export default function RegistrarObjetoScreen() {
                 Compatible con modelos SinoTrack 4G (ST-904L mini, ST-905 y derivados). Si tienes
                 un rastreador puedes asociarlo para seguimiento continuo.
               </Text>
+              {selectedType === 'person' && (
+                <Text style={styles.personGpsEthicsNote}>
+                  ⚠️ Uso ético obligatorio: En personas, el GPS solo puede portarse con conocimiento
+                  explícito de la persona o bajo representación legal (menor / adulto vulnerable).
+                  Está prohibido ocultarlo para vigilancia secreta.
+                </Text>
+              )}
             </View>
           </View>
 
@@ -1353,6 +1433,173 @@ export default function RegistrarObjetoScreen() {
           )}
         </TouchableOpacity>
       </ScrollView>
+
+      {/* Modal de Declaración Legal y Consentimiento Explícito para Registro de Personas */}
+      <Modal
+        visible={showPersonConsentModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => {
+          setShowPersonConsentModal(false);
+          if (!personConsentAccepted || !personConsentBasis) {
+            setSelectedType('pet');
+          }
+        }}>
+        <View style={styles.consentModalBackdrop}>
+          <View style={styles.consentModalCard}>
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12 }}>
+              <View style={styles.consentModalIconCircle}>
+                <Ionicons name="shield-checkmark" size={28} color="#FF6500" />
+              </View>
+              <Text style={styles.consentModalTitle}>
+                Autorización Legal Obligatoria
+              </Text>
+              <Text style={styles.consentModalIntro}>
+                En NOTAPPLONE está <Text style={{ fontWeight: '900', color: '#DC2626' }}>estrictamente prohibido espiar, vigilar o rastrear a personas sin su permiso</Text>.
+                Solo puedes registrar a una persona si cumples una de estas 3 condiciones legales:
+              </Text>
+
+              {/* Opción 1: Adulto con consentimiento explícito */}
+              <TouchableOpacity
+                style={[
+                  styles.consentOptionCard,
+                  personConsentBasis === 'explicit_adult_consent' && styles.consentOptionCardSelected,
+                ]}
+                onPress={() => setPersonConsentBasis('explicit_adult_consent')}
+                activeOpacity={0.85}>
+                <Ionicons
+                  name={
+                    personConsentBasis === 'explicit_adult_consent'
+                      ? 'radio-button-on'
+                      : 'radio-button-off'
+                  }
+                  size={20}
+                  color={personConsentBasis === 'explicit_adult_consent' ? '#FF6500' : '#94A3B8'}
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.consentOptionTitle}>Adulto con consentimiento explícito</Text>
+                  <Text style={styles.consentOptionSub}>
+                    La persona dio su autorización expresa para ser registrada y buscada en caso de emergencia.
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              {/* Opción 2: Menor de edad */}
+              <TouchableOpacity
+                style={[
+                  styles.consentOptionCard,
+                  personConsentBasis === 'parent_legal_guardian_minor' &&
+                    styles.consentOptionCardSelected,
+                ]}
+                onPress={() => setPersonConsentBasis('parent_legal_guardian_minor')}
+                activeOpacity={0.85}>
+                <Ionicons
+                  name={
+                    personConsentBasis === 'parent_legal_guardian_minor'
+                      ? 'radio-button-on'
+                      : 'radio-button-off'
+                  }
+                  size={20}
+                  color={
+                    personConsentBasis === 'parent_legal_guardian_minor' ? '#FF6500' : '#94A3B8'
+                  }
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.consentOptionTitle}>
+                    Menor de edad (Padre / Madre / Representante)
+                  </Text>
+                  <Text style={styles.consentOptionSub}>
+                    Soy el padre, madre o tutor con patria potestad o custodia legal del menor.
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              {/* Opción 3: Adulto mayor o condición médica */}
+              <TouchableOpacity
+                style={[
+                  styles.consentOptionCard,
+                  personConsentBasis === 'legal_representative_vulnerable' &&
+                    styles.consentOptionCardSelected,
+                ]}
+                onPress={() => setPersonConsentBasis('legal_representative_vulnerable')}
+                activeOpacity={0.85}>
+                <Ionicons
+                  name={
+                    personConsentBasis === 'legal_representative_vulnerable'
+                      ? 'radio-button-on'
+                      : 'radio-button-off'
+                  }
+                  size={20}
+                  color={
+                    personConsentBasis === 'legal_representative_vulnerable'
+                      ? '#FF6500'
+                      : '#94A3B8'
+                  }
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.consentOptionTitle}>
+                    Adulto mayor o persona con condición médica
+                  </Text>
+                  <Text style={styles.consentOptionSub}>
+                    Soy el representante legal o cuidador autorizado (ej. Alzheimer, discapacidad o condición cognitiva).
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              {/* Checkbox de Declaración Jurada Anti-Stalkerware */}
+              <TouchableOpacity
+                style={styles.consentCheckboxRow}
+                onPress={() => setPersonConsentAccepted(!personConsentAccepted)}
+                activeOpacity={0.85}>
+                <Ionicons
+                  name={personConsentAccepted ? 'checkbox' : 'square-outline'}
+                  size={22}
+                  color={personConsentAccepted ? '#FF6500' : '#64748B'}
+                />
+                <Text style={styles.consentCheckboxText}>
+                  Declaro bajo mi responsabilidad legal que cuento con autorización explícita o
+                  representación legal válida. Entiendo que usar NOTAPPLONE para espiar o seguir a
+                  terceros sin permiso está prohibido en los{' '}
+                  <Text
+                    style={{ color: '#FF6500', fontWeight: '800', textDecorationLine: 'underline' }}
+                    onPress={() => Linking.openURL(LEGAL_URLS.termsOfUse)}>
+                    Términos de Uso
+                  </Text>{' '}
+                  y conlleva la suspensión inmediata de la cuenta y reporte a autoridades.
+                </Text>
+              </TouchableOpacity>
+
+              <View style={styles.consentModalActions}>
+                <TouchableOpacity
+                  style={styles.consentBtnCancel}
+                  onPress={() => {
+                    setShowPersonConsentModal(false);
+                    setPersonConsentAccepted(false);
+                    setPersonConsentBasis(null);
+                    setSelectedType('pet');
+                  }}
+                  activeOpacity={0.85}>
+                  <Text style={styles.consentBtnCancelText}>Cancelar</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.consentBtnConfirm,
+                    (!personConsentBasis || !personConsentAccepted) && { opacity: 0.45 },
+                  ]}
+                  disabled={!personConsentBasis || !personConsentAccepted}
+                  onPress={() => {
+                    setPersonConsentAcceptedAt(new Date().toISOString());
+                    setShowPersonConsentModal(false);
+                  }}
+                  activeOpacity={0.85}>
+                  <Text style={styles.consentBtnConfirmText}>Certifico y Continúo</Text>
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
 
       {/* Modal de Cámara en Vivo & Escáner Inteligente de Documentos */}
       <LiveAssetCameraModal
@@ -2216,5 +2463,145 @@ const styles = StyleSheet.create({
     color: '#C2410C',
     fontSize: 9.5,
     fontWeight: '800',
+  },
+  personConsentBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 12,
+    marginBottom: 14,
+  },
+  personConsentBannerOk: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#BBF7D0',
+  },
+  personConsentBannerWarn: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  personConsentBannerTitle: {
+    color: '#0B192C',
+    fontSize: 12.5,
+    fontWeight: '900',
+  },
+  personConsentBannerSub: {
+    color: '#475569',
+    fontSize: 11,
+    lineHeight: 15,
+    marginTop: 2,
+  },
+  personGpsEthicsNote: {
+    color: '#B45309',
+    fontSize: 11,
+    lineHeight: 15,
+    fontWeight: '700',
+    marginTop: 6,
+  },
+  consentModalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(11, 25, 44, 0.65)',
+    justifyContent: 'flex-end',
+  },
+  consentModalCard: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    padding: 20,
+    maxHeight: '88%',
+  },
+  consentModalIconCircle: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#FFF0E6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+  },
+  consentModalTitle: {
+    color: '#0B192C',
+    fontSize: 18,
+    fontWeight: '900',
+    textAlign: 'center',
+  },
+  consentModalIntro: {
+    color: '#475569',
+    fontSize: 12.5,
+    lineHeight: 18,
+    textAlign: 'center',
+  },
+  consentOptionCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    borderRadius: 16,
+    padding: 12,
+  },
+  consentOptionCardSelected: {
+    backgroundColor: '#FFF7ED',
+    borderColor: '#FF6500',
+  },
+  consentOptionTitle: {
+    color: '#0B192C',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  consentOptionSub: {
+    color: '#64748B',
+    fontSize: 11.5,
+    lineHeight: 16,
+    marginTop: 2,
+  },
+  consentCheckboxRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 16,
+    padding: 12,
+  },
+  consentCheckboxText: {
+    flex: 1,
+    color: '#7F1D1D',
+    fontSize: 11.5,
+    lineHeight: 16,
+    fontWeight: '600',
+  },
+  consentModalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+    paddingBottom: 8,
+  },
+  consentBtnCancel: {
+    flex: 1,
+    backgroundColor: '#F1F5F9',
+    borderRadius: 999,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  consentBtnCancelText: {
+    color: '#64748B',
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  consentBtnConfirm: {
+    flex: 2,
+    backgroundColor: '#0B192C',
+    borderRadius: 999,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  consentBtnConfirmText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '900',
   },
 });

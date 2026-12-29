@@ -10,6 +10,10 @@ export type MobilitySubtype = 'bicycle' | 'ebike' | 'scooter';
 export type TruckSubtype = 'tractor' | 'box_truck' | 'dump_truck' | 'flatbed' | 'other';
 export type PetSex = 'male' | 'female';
 export type PetSize = 'small' | 'medium' | 'large' | 'giant';
+export type PersonConsentBasis =
+  | 'explicit_adult_consent'
+  | 'parent_legal_guardian_minor'
+  | 'legal_representative_vulnerable';
 
 export type VerificationStatus = 'pending' | 'verified' | 'rejected' | 'recovered';
 
@@ -50,6 +54,8 @@ export interface RegisteredAsset {
   personGender?: 'male' | 'female' | 'other';
   nationalIdNumber?: string; // DNI / Cédula (DATO PRIVADO Y CONFIDENCIAL)
   medicalConditions?: string; // Condiciones médicas, alergias, Alzheimer
+  personConsentBasis?: PersonConsentBasis; // Base legal de autorización (anti-stalkerware)
+  personConsentAcceptedAt?: string; // Timestamp ISO de aceptación legal del registrante
 
   // Campos específicos de Camiones (truck):
   truckSubtype?: TruckSubtype;
