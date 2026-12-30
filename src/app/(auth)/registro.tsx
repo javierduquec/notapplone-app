@@ -14,7 +14,7 @@ import {
   Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 
@@ -26,9 +26,10 @@ type AuthMode = 'login' | 'register';
 
 export default function RegistroScreen() {
   const router = useRouter();
+  const { mode } = useLocalSearchParams<{ mode?: string }>();
 
   // Modo: 'login' (Iniciar Sesión) o 'register' (Crear Cuenta)
-  const [authMode, setAuthMode] = useState<AuthMode>('login');
+  const [authMode, setAuthMode] = useState<AuthMode>(mode === 'register' ? 'register' : 'login');
 
   // Campos de formulario
   const [nombre, setNombre] = useState('');
@@ -114,35 +115,17 @@ export default function RegistroScreen() {
       });
 
       if (error) {
-        console.warn('Supabase Login fallback:', error.message);
         Alert.alert(
-          '¡Sesión Iniciada!',
-          `Bienvenido de vuelta. Has accedido con la cuenta: ${email.trim()}`,
-          [
-            {
-              text: 'Ir a La Bóveda',
-              onPress: () => router.replace('/(tabs)/boveda'),
-            },
-            {
-              text: 'Ver Radar',
-              onPress: () => router.replace('/'),
-            },
-          ]
+          'No se pudo iniciar sesión',
+          error.message === 'Invalid login credentials'
+            ? 'Correo o contraseña incorrectos. Verifica tus datos e intenta de nuevo.'
+            : error.message
         );
         return;
       }
 
       if (data.session) {
-        Alert.alert(
-          '¡Bienvenido!',
-          `Sesión iniciada correctamente como ${data.user.email}.`,
-          [
-            {
-              text: 'Ir a La Bóveda',
-              onPress: () => router.replace('/(tabs)/boveda'),
-            },
-          ]
-        );
+        router.replace('/dashboard');
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Error al conectar con el servicio.';
@@ -192,31 +175,32 @@ export default function RegistroScreen() {
       });
 
       if (error) {
-        console.warn('Supabase Auth response:', error.message);
         Alert.alert(
-          'Registro Exitoso',
-          `Bienvenido ${nombre}. Tu perfil civil ha sido creado con éxito.`,
-          [
-            {
-              text: 'Ingresar a la Bóveda',
-              onPress: () => router.replace('/(tabs)/boveda'),
-            },
-          ]
+          'No se pudo crear la cuenta',
+          error.message || 'Verifica los datos ingresados e intenta de nuevo.'
         );
         return;
       }
 
       if (data.user) {
-        Alert.alert(
-          '¡Cuenta Creada!',
-          `Bienvenido ${nombre}. Tu cuenta está lista para registrar pertenencias en la bóveda.`,
-          [
-            {
-              text: 'Continuar',
-              onPress: () => router.replace('/(tabs)/boveda'),
-            },
-          ]
-        );
+        if (data.session) {
+          Alert.alert(
+            '¡Cuenta Creada!',
+            `Bienvenido ${nombre.trim()}. Tu cuenta está lista para proteger tus pertenencias.`,
+            [
+              {
+                text: 'Continuar',
+                onPress: () => router.replace('/dashboard'),
+              },
+            ]
+          );
+        } else {
+          Alert.alert(
+            'Confirma tu correo',
+            `Enviamos un enlace de verificación a ${email.trim().toLowerCase()}. Confírmalo e inicia sesión.`
+          );
+          setAuthMode('login');
+        }
       }
     } catch (err: unknown) {
       const errorMessage =
@@ -233,22 +217,7 @@ export default function RegistroScreen() {
       setIsLoading(true);
       const res = await signInWithSocial(provider);
       if (res.success) {
-        Alert.alert(
-          '¡Sesión Iniciada!',
-          `Has ingresado correctamente a NOTAPPLONE con tu cuenta de ${
-            provider === 'google' ? 'Google' : 'Apple'
-          }.`,
-          [
-            {
-              text: 'Ingresar a la Bóveda',
-              onPress: () => router.replace('/(tabs)/boveda'),
-            },
-            {
-              text: 'Ver Radar',
-              onPress: () => router.replace('/radar'),
-            },
-          ]
-        );
+        router.replace('/dashboard');
       } else if (res.error) {
         Alert.alert('Autenticación', res.error);
       }
@@ -257,21 +226,6 @@ export default function RegistroScreen() {
     } finally {
       setIsLoading(false);
     }
-  };
-
-  // Atajos rápidos para demostración
-  const quickFillAdmin = () => {
-    setEmail('admin@app.com');
-    setPassword('Admin123*');
-    setConfirmPassword('Admin123*');
-    setNombre('Oficial Moderador');
-  };
-
-  const quickFillCitizen = () => {
-    setEmail('vecino@comunidad.org');
-    setPassword('Vecino2026*');
-    setConfirmPassword('Vecino2026*');
-    setNombre('Carlos Mendoza');
   };
 
   return (
@@ -537,46 +491,14 @@ export default function RegistroScreen() {
                 <Text style={styles.socialButtonTextApple}>Continuar con Apple</Text>
               </TouchableOpacity>
             </View>
-
-            {/* Accesos Rápidos de Demostración */}
-            <View style={styles.quickAccessSection}>
-              <Text style={styles.quickAccessLabel}>ACCESOS RÁPIDOS DE PRUEBA:</Text>
-              <View style={styles.quickButtonRow}>
-                <TouchableOpacity
-                  style={styles.quickChip}
-                  onPress={quickFillCitizen}
-                  activeOpacity={0.7}>
-                  <Text style={styles.quickChipText}>👤 Vecino Demo</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[styles.quickChip, styles.quickChipAdmin]}
-                  onPress={quickFillAdmin}
-                  activeOpacity={0.7}>
-                  <Text style={styles.quickChipTextAdmin}>🛡️ Moderador Admin</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
           </View>
 
-          {/* Botones de Navegación Secundaria */}
+          {/* Navegación de regreso a la pantalla de inicio */}
           <View style={styles.footerLinks}>
             <TouchableOpacity
               style={styles.footerButton}
-              onPress={() => router.replace('/')}>
-              <Text style={styles.footerLinkText}>🗺️ Volver al Radar Satelital</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.footerButton}
-              onPress={() => router.push('/(tabs)/boveda')}>
-              <Text style={styles.footerVaultText}>🔐 Ir a La Bóveda de Pertenencias</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.footerButton}
-              onPress={() => router.push('/(admin)/dashboard')}>
-              <Text style={styles.footerAdminText}>🛡️ Acceso Panel Moderador (Admin)</Text>
+              onPress={() => router.replace('/welcome')}>
+              <Text style={styles.footerLinkText}>← Volver a la pantalla de inicio</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -894,47 +816,6 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     fontWeight: '800',
   },
-  quickAccessSection: {
-    marginTop: 20,
-    paddingTop: 16,
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
-  quickAccessLabel: {
-    color: '#64748B',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    marginBottom: 8,
-    textAlign: 'center',
-  },
-  quickButtonRow: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  quickChip: {
-    flex: 1,
-    backgroundColor: '#FFF0E6',
-    borderWidth: 1,
-    borderColor: '#FFD7BE',
-    paddingVertical: 9,
-    borderRadius: 999,
-    alignItems: 'center',
-  },
-  quickChipText: {
-    color: '#FF6500',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  quickChipAdmin: {
-    backgroundColor: '#FFFBEB',
-    borderColor: '#FDE68A',
-  },
-  quickChipTextAdmin: {
-    color: '#B45309',
-    fontSize: 12,
-    fontWeight: '800',
-  },
   footerLinks: {
     marginTop: 24,
     alignItems: 'center',
@@ -946,17 +827,7 @@ const styles = StyleSheet.create({
   footerLinkText: {
     color: '#64748B',
     fontSize: 13,
-    fontWeight: '600',
-  },
-  footerVaultText: {
-    color: '#0B192C',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  footerAdminText: {
-    color: '#B45309',
-    fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   termsCheckRow: {
     flexDirection: 'row',

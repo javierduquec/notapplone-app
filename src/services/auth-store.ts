@@ -5,6 +5,8 @@ const AUTH_STORAGE_KEY = '@notapplone_auth_state_v1';
 
 export type UserRole = 'citizen' | 'admin';
 export type DocumentType = 'CC' | 'CE' | 'PASAPORTE' | 'NIT';
+export type PlanType = 'free' | 'pro';
+export type PlanProvider = 'free' | 'revenuecat' | 'wompi' | 'manual';
 
 export interface UserRatingReview {
   id: string;
@@ -38,6 +40,11 @@ export interface UserProfile {
   profileCompleted?: boolean;
   identityVerified?: boolean;
   habeasDataAcceptedAt?: string;
+
+  // ⭐ Plan de Suscripción (RevenueCat + Wompi sincronizado vía Supabase)
+  planType?: PlanType;
+  planExpiresAt?: string | null;
+  planProvider?: PlanProvider;
 }
 
 // Producción limpia: sin usuarios de prueba pre-cargados
@@ -153,6 +160,16 @@ function mergeProfileFromSupabase(userId: string, dbProfile: Record<string, any>
         : mutableUsers[idx].identityVerified,
     habeasDataAcceptedAt:
       dbProfile.habeas_data_accepted_at || mutableUsers[idx].habeasDataAcceptedAt,
+    planType:
+      dbProfile.plan_type === 'pro' || dbProfile.plan_type === 'free'
+        ? (dbProfile.plan_type as PlanType)
+        : mutableUsers[idx].planType || 'free',
+    planExpiresAt:
+      dbProfile.plan_expires_at !== undefined
+        ? dbProfile.plan_expires_at
+        : mutableUsers[idx].planExpiresAt,
+    planProvider:
+      dbProfile.plan_provider || mutableUsers[idx].planProvider || 'free',
   };
   currentRole = isAdminAccount ? 'admin' : 'citizen';
   notify();

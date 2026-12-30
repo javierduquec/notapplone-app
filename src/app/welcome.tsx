@@ -33,7 +33,7 @@ export default function WelcomeGatewayScreen() {
   };
 
   const handleGoToRegister = () => {
-    router.push('/(auth)/registro');
+    router.push('/(auth)/registro?mode=register');
   };
 
   return (

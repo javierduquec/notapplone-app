@@ -16,11 +16,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { VaultStore } from '@/services/vault-store';
 import { RadarStore } from '@/services/radar-store';
 import { AuthStore } from '@/services/auth-store';
+import { PlanStore, isUserPro } from '@/services/plan-store';
 import { AssetCategory, RegisteredAsset } from '@/types/vault';
 import { InteractivePressable } from '@/components/ui/InteractivePressable';
 import { GpsLinkModal } from '@/components/vault/GpsLinkModal';
 import { LiveAssetCameraModal, LiveAssetCaptureResult } from '@/components/vault/LiveAssetCameraModal';
 import { EmitAlertLocationModal } from '@/components/vault/EmitAlertLocationModal';
+import { ProPaywallModal } from '@/components/subscription/ProPaywallModal';
 import { uploadAssetPhotoToCloud } from '@/lib/storage';
 
 type FilterCategory = 'all' | AssetCategory;
@@ -30,11 +32,15 @@ export default function BovedaScreen() {
   const allAssets = useSyncExternalStore(VaultStore.subscribe, VaultStore.getAssets);
   const authState = useSyncExternalStore(AuthStore.subscribe, AuthStore.getSnapshot);
   const activeAlerts = useSyncExternalStore(RadarStore.subscribe, RadarStore.getAlerts);
+  const planConfig = useSyncExternalStore(PlanStore.subscribe, PlanStore.getConfig);
+  const isPro = isUserPro(authState.user);
 
   const [selectedFilter, setSelectedFilter] = useState<FilterCategory>('all');
   const [selectedAssetForGps, setSelectedAssetForGps] = useState<RegisteredAsset | null>(null);
   const [assetToRecover, setAssetToRecover] = useState<RegisteredAsset | null>(null);
   const [assetToEmitAlert, setAssetToEmitAlert] = useState<RegisteredAsset | null>(null);
+  const [paywallVisible, setPaywallVisible] = useState(false);
+  const [paywallReason, setPaywallReason] = useState<'total_limit' | 'voluntary'>('voluntary');
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const handleRefreshVault = async () => {
@@ -48,8 +54,9 @@ export default function BovedaScreen() {
     }
   };
 
-  // Sincronizar bóveda personal desde Supabase al abrir
+  // Sincronizar bóveda personal y configuración de plan desde Supabase al abrir
   useEffect(() => {
+    PlanStore.syncFromSupabase();
     if (authState.user?.id) {
       VaultStore.syncFromSupabase(authState.user.id);
     }
@@ -216,6 +223,36 @@ export default function BovedaScreen() {
           Pertenencias, mascotas y parientes protegidos con respaldo documental y radar de 1 km.
         </Text>
 
+        {/* Barra de Estado de Plan Gratuito / Pro */}
+        <TouchableOpacity
+          style={[styles.planStatusBar, isPro && styles.planStatusBarPro]}
+          onPress={() => {
+            if (!isPro) {
+              setPaywallReason('voluntary');
+              setPaywallVisible(true);
+            }
+          }}
+          activeOpacity={isPro ? 1 : 0.85}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.planStatusTitle, isPro && { color: '#047857' }]}>
+              {isPro
+                ? '⭐ NOTAPPLONE Pro • Cupos ilimitados'
+                : `Plan Gratuito • ${assets.length}/${planConfig.freeMaxTotalAssets} cupos usados`}
+            </Text>
+            <Text style={styles.planStatusSub}>
+              {isPro
+                ? 'Protección ilimitada activa en tu cuenta.'
+                : `Máx. ${planConfig.freeMaxPerCategory} por categoría diferente.`}
+            </Text>
+          </View>
+          {!isPro && (
+            <View style={styles.planProPill}>
+              <Ionicons name="sparkles" size={11} color="#FFFFFF" />
+              <Text style={styles.planProPillText}>Ser Pro</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+
         {/* Botón Bento Principal: Registrar Nuevo Objeto */}
         <InteractivePressable
           style={styles.addAssetButton}
@@ -225,9 +262,15 @@ export default function BovedaScreen() {
                 pathname: '/completar-perfil' as any,
                 params: { returnTo: 'registrar-objeto' },
               });
-            } else {
-              router.push('/registrar-objeto');
+              return;
             }
+            const eligibility = PlanStore.evaluateRegistrationEligibility(authState.user, assets);
+            if (!eligibility.allowed) {
+              setPaywallReason('total_limit');
+              setPaywallVisible(true);
+              return;
+            }
+            router.push('/registrar-objeto');
           }}
           activeScale={0.97}
           activeTranslateY={2}
@@ -633,6 +676,14 @@ export default function BovedaScreen() {
         onClose={() => setAssetToEmitAlert(null)}
         onAlertEmitted={() => router.push('/radar')}
       />
+
+      {/* Modal de Suscripción NOTAPPLONE Pro */}
+      <ProPaywallModal
+        visible={paywallVisible}
+        onClose={() => setPaywallVisible(false)}
+        limitReason={paywallReason}
+        usedTotal={assets.length}
+      />
     </SafeAreaView>
   );
 }
@@ -723,7 +774,47 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 4,
     lineHeight: 18,
-    marginBottom: 16,
+    marginBottom: 12,
+  },
+  planStatusBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 12,
+  },
+  planStatusBarPro: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  planStatusTitle: {
+    color: '#0B192C',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  planStatusSub: {
+    color: '#64748B',
+    fontSize: 11,
+    marginTop: 1,
+  },
+  planProPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FF6500',
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  planProPillText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '900',
   },
   addAssetButton: {
     flexDirection: 'row',

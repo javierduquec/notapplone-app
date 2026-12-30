@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useSyncExternalStore } from 'react';
 import {
   View,
   Text,
@@ -18,8 +18,10 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { VaultStore } from '@/services/vault-store';
 import { AuthStore } from '@/services/auth-store';
+import { PlanStore, isUserPro } from '@/services/plan-store';
 import { uploadAssetPhotoToCloud } from '@/lib/storage';
 import { LEGAL_URLS } from '@/constants/legal';
+import { ProPaywallModal } from '@/components/subscription/ProPaywallModal';
 import {
   AssetCategory,
   MobilitySubtype,
@@ -36,6 +38,25 @@ import {
 
 export default function RegistrarObjetoScreen() {
   const router = useRouter();
+  const authState = useSyncExternalStore(AuthStore.subscribe, AuthStore.getSnapshot);
+  const allAssets = useSyncExternalStore(VaultStore.subscribe, VaultStore.getAssets);
+  const planConfig = useSyncExternalStore(PlanStore.subscribe, PlanStore.getConfig);
+
+  const userAssets = useMemo(
+    () => VaultStore.getAssetsForUser(authState.user.id, authState.role),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allAssets, authState.user.id, authState.role]
+  );
+  const isPro = isUserPro(authState.user);
+
+  const [paywallVisible, setPaywallVisible] = useState(false);
+  const [paywallReason, setPaywallReason] = useState<'total_limit' | 'category_limit' | 'voluntary'>('voluntary');
+  const [paywallBlockedCategory, setPaywallBlockedCategory] = useState<AssetCategory | undefined>(undefined);
+
+  // Sincronizar límites del plan desde Supabase
+  useEffect(() => {
+    PlanStore.syncFromSupabase();
+  }, []);
 
   // 🛡️ Guardián de Ruta: Obliga a completar el perfil del titular antes de registrar pertenencias
   useEffect(() => {
@@ -47,8 +68,29 @@ export default function RegistrarObjetoScreen() {
     }
   }, [router]);
 
-  // Categoría activa
-  const [selectedType, setSelectedType] = useState<AssetCategory>('vehicle');
+  // Categoría activa (si en Plan Gratuito ya ocupó 'vehicle', selecciona la primera libre)
+  const [selectedType, setSelectedType] = useState<AssetCategory>(() => {
+    const categories: AssetCategory[] = ['pet', 'vehicle', 'bicycle', 'business', 'person', 'truck'];
+    const current = AuthStore.getSnapshot();
+    if (isUserPro(current.user)) return 'vehicle';
+    const own = VaultStore.getAssetsForUser(current.user.id, current.role);
+    const firstFree = categories.find((cat) => !own.some((a) => a.type === cat));
+    return firstFree || 'vehicle';
+  });
+
+  const handleSelectCategory = (category: AssetCategory) => {
+    const check = PlanStore.evaluateRegistrationEligibility(authState.user, userAssets, category);
+    if (!check.allowed) {
+      setPaywallReason(check.reason || 'total_limit');
+      setPaywallBlockedCategory(category);
+      setPaywallVisible(true);
+      return;
+    }
+    setSelectedType(category);
+    if (category === 'person' && (!personConsentAccepted || !personConsentBasis)) {
+      setShowPersonConsentModal(true);
+    }
+  };
 
   // Campos comunes
   const [identifier, setIdentifier] = useState('');
@@ -228,6 +270,19 @@ export default function RegistrarObjetoScreen() {
     try {
       const currentUser = AuthStore.getCurrentUser();
       const ownerId = currentUser.id || 'usr-current';
+
+      // ⭐ Validar límites del Plan Gratuito (máx. 3 registros, máx. 1 por categoría)
+      const eligibility = PlanStore.evaluateRegistrationEligibility(
+        currentUser,
+        userAssets,
+        selectedType
+      );
+      if (!eligibility.allowed) {
+        setPaywallReason(eligibility.reason || 'total_limit');
+        setPaywallBlockedCategory(selectedType);
+        setPaywallVisible(true);
+        return;
+      }
 
       // 🔒 Validar que el vehículo (placa), bicicleta (serial) o documento no esté ya registrado por otra persona
       const assetAlreadyRegistered = await VaultStore.isAssetAlreadyRegistered({
@@ -485,85 +540,88 @@ export default function RegistrarObjetoScreen() {
           Selecciona la categoría y registra los datos esenciales para emitir alertas en segundos.
         </Text>
 
+        {/* Indicador de Cupos del Plan Gratuito / Pro */}
+        <TouchableOpacity
+          style={[styles.planQuotaBar, isPro && styles.planQuotaBarPro]}
+          onPress={() => {
+            if (!isPro) {
+              setPaywallReason('voluntary');
+              setPaywallBlockedCategory(undefined);
+              setPaywallVisible(true);
+            }
+          }}
+          activeOpacity={isPro ? 1 : 0.85}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.planQuotaTitle, isPro && { color: '#047857' }]}>
+              {isPro
+                ? '⭐ NOTAPPLONE Pro • Cupos ilimitados'
+                : `Plan Gratuito • ${userAssets.length}/${planConfig.freeMaxTotalAssets} cupos usados`}
+            </Text>
+            <Text style={styles.planQuotaSub}>
+              {isPro
+                ? 'Puedes registrar todas las pertenencias y familiares que necesites.'
+                : `Hasta ${planConfig.freeMaxTotalAssets} registros gratis (${planConfig.freeMaxPerCategory} por categoría).`}
+            </Text>
+          </View>
+          {!isPro && (
+            <View style={styles.planUpgradeChip}>
+              <Text style={styles.planUpgradeChipText}>Ver Pro</Text>
+            </View>
+          )}
+        </TouchableOpacity>
+
         {/* 1. SELECTOR DE CATEGORÍA (6 CATEGORÍAS) */}
         <Text style={styles.sectionLabel}>1. SELECCIONA LA CATEGORÍA</Text>
         <View style={styles.categoryGrid}>
-          {/* Mascota */}
-          <TouchableOpacity
-            style={[styles.categoryCard, selectedType === 'pet' && styles.categoryCardSelected]}
-            onPress={() => setSelectedType('pet')}
-            activeOpacity={0.8}>
-            <Text style={styles.categoryEmoji}>🐶</Text>
-            <Text style={[styles.categoryTitle, selectedType === 'pet' && styles.categoryTitleSelected]}>
-              Mascota
-            </Text>
-            <Text style={styles.categorySub}>Perro, gato, otro</Text>
-          </TouchableOpacity>
+          {(
+            [
+              { id: 'pet', emoji: '🐶', title: 'Mascota', sub: 'Perro, gato, otro' },
+              { id: 'vehicle', emoji: '🚗', title: 'Vehículo', sub: 'Auto, camioneta, moto' },
+              { id: 'bicycle', emoji: '🚲', title: 'Movilidad', sub: 'Bici, e-bike, scooter' },
+              { id: 'business', emoji: '🏪', title: 'Comercio', sub: 'Alarma vecinal local' },
+              { id: 'person', emoji: '👤', title: 'Persona', sub: 'Familiar / con permiso' },
+              { id: 'truck', emoji: '🚛', title: 'Camión', sub: 'Pesado, tracto, ejes' },
+            ] as { id: AssetCategory; emoji: string; title: string; sub: string }[]
+          ).map((cat) => {
+            const catUsedCount = userAssets.filter((a) => a.type === cat.id).length;
+            const isLocked =
+              !isPro &&
+              (catUsedCount >= planConfig.freeMaxPerCategory ||
+                userAssets.length >= planConfig.freeMaxTotalAssets);
+            const isSelected = selectedType === cat.id;
 
-          {/* Vehículo */}
-          <TouchableOpacity
-            style={[styles.categoryCard, selectedType === 'vehicle' && styles.categoryCardSelected]}
-            onPress={() => setSelectedType('vehicle')}
-            activeOpacity={0.8}>
-            <Text style={styles.categoryEmoji}>🚗</Text>
-            <Text style={[styles.categoryTitle, selectedType === 'vehicle' && styles.categoryTitleSelected]}>
-              Vehículo
-            </Text>
-            <Text style={styles.categorySub}>Auto, camioneta, moto</Text>
-          </TouchableOpacity>
-
-          {/* Bicicleta / Movilidad Ligera */}
-          <TouchableOpacity
-            style={[styles.categoryCard, selectedType === 'bicycle' && styles.categoryCardSelected]}
-            onPress={() => setSelectedType('bicycle')}
-            activeOpacity={0.8}>
-            <Text style={styles.categoryEmoji}>🚲</Text>
-            <Text style={[styles.categoryTitle, selectedType === 'bicycle' && styles.categoryTitleSelected]}>
-              Movilidad
-            </Text>
-            <Text style={styles.categorySub}>Bici, e-bike, scooter</Text>
-          </TouchableOpacity>
-
-          {/* Comercio */}
-          <TouchableOpacity
-            style={[styles.categoryCard, selectedType === 'business' && styles.categoryCardSelected]}
-            onPress={() => setSelectedType('business')}
-            activeOpacity={0.8}>
-            <Text style={styles.categoryEmoji}>🏪</Text>
-            <Text style={[styles.categoryTitle, selectedType === 'business' && styles.categoryTitleSelected]}>
-              Comercio
-            </Text>
-            <Text style={styles.categorySub}>Alarma vecinal local</Text>
-          </TouchableOpacity>
-
-          {/* Persona / Pariente */}
-          <TouchableOpacity
-            style={[styles.categoryCard, selectedType === 'person' && styles.categoryCardSelected]}
-            onPress={() => {
-              setSelectedType('person');
-              if (!personConsentAccepted || !personConsentBasis) {
-                setShowPersonConsentModal(true);
-              }
-            }}
-            activeOpacity={0.8}>
-            <Text style={styles.categoryEmoji}>👤</Text>
-            <Text style={[styles.categoryTitle, selectedType === 'person' && styles.categoryTitleSelected]}>
-              Persona
-            </Text>
-            <Text style={styles.categorySub}>Familiar / con permiso</Text>
-          </TouchableOpacity>
-
-          {/* Camión */}
-          <TouchableOpacity
-            style={[styles.categoryCard, selectedType === 'truck' && styles.categoryCardSelected]}
-            onPress={() => setSelectedType('truck')}
-            activeOpacity={0.8}>
-            <Text style={styles.categoryEmoji}>🚛</Text>
-            <Text style={[styles.categoryTitle, selectedType === 'truck' && styles.categoryTitleSelected]}>
-              Camión
-            </Text>
-            <Text style={styles.categorySub}>Pesado, tracto, ejes</Text>
-          </TouchableOpacity>
+            return (
+              <TouchableOpacity
+                key={cat.id}
+                style={[
+                  styles.categoryCard,
+                  isSelected && styles.categoryCardSelected,
+                  isLocked && styles.categoryCardLocked,
+                ]}
+                onPress={() => handleSelectCategory(cat.id)}
+                activeOpacity={0.8}>
+                {isLocked && (
+                  <View style={styles.categoryProBadge}>
+                    <Ionicons name="lock-closed" size={9} color="#FF6500" />
+                    <Text style={styles.categoryProBadgeText}>PRO</Text>
+                  </View>
+                )}
+                <Text style={styles.categoryEmoji}>{cat.emoji}</Text>
+                <Text
+                  style={[
+                    styles.categoryTitle,
+                    isSelected && styles.categoryTitleSelected,
+                  ]}>
+                  {cat.title}
+                </Text>
+                <Text style={styles.categorySub}>
+                  {catUsedCount >= planConfig.freeMaxPerCategory && !isPro
+                    ? 'Cupo gratis usado'
+                    : cat.sub}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
 
         {/* 2. CAMPOS ESPECÍFICOS SEGÚN CATEGORÍA */}
@@ -1611,6 +1669,15 @@ export default function RegistrarObjetoScreen() {
         onCaptureDocument={handleCaptureDocument}
         onClose={() => setIsCameraModalVisible(false)}
       />
+
+      {/* Modal de Suscripción NOTAPPLONE Pro (Plan Mensual / Anual) */}
+      <ProPaywallModal
+        visible={paywallVisible}
+        onClose={() => setPaywallVisible(false)}
+        limitReason={paywallReason}
+        blockedCategory={paywallBlockedCategory}
+        usedTotal={userAssets.length}
+      />
     </SafeAreaView>
   );
 }
@@ -1702,6 +1769,67 @@ const styles = StyleSheet.create({
   categoryCardSelected: {
     borderColor: '#FF6500',
     backgroundColor: '#FFF0E6',
+  },
+  categoryCardLocked: {
+    backgroundColor: '#F8FAFC',
+    borderColor: '#E2E8F0',
+    opacity: 0.82,
+  },
+  categoryProBadge: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    backgroundColor: '#FFF0E6',
+    borderWidth: 1,
+    borderColor: '#FFD7BE',
+    borderRadius: 999,
+    paddingHorizontal: 5,
+    paddingVertical: 1.5,
+  },
+  categoryProBadgeText: {
+    color: '#FF6500',
+    fontSize: 8.5,
+    fontWeight: '900',
+  },
+  planQuotaBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 18,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    marginBottom: 8,
+  },
+  planQuotaBarPro: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  planQuotaTitle: {
+    color: '#0B192C',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  planQuotaSub: {
+    color: '#64748B',
+    fontSize: 11,
+    marginTop: 2,
+  },
+  planUpgradeChip: {
+    backgroundColor: '#FF6500',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  planUpgradeChipText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '900',
   },
   categoryEmoji: {
     fontSize: 24,
